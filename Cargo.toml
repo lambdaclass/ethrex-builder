@@ -1,0 +1,11 @@
+[package]
+name = "ethrex-builder"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+ethrex-common = { git = "https://github.com/lambdaclass/ethrex", rev = "aff30915be23fee314a3f3f86116e75c96095f68", default-features = false }
+ethrex-crypto = { git = "https://github.com/lambdaclass/ethrex", rev = "aff30915be23fee314a3f3f86116e75c96095f68", default-features = false, features = ["secp256k1"] }
+ethrex-levm = { git = "https://github.com/lambdaclass/ethrex", rev = "aff30915be23fee314a3f3f86116e75c96095f68", default-features = false }
+thiserror = "2"
