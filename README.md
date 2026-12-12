@@ -13,9 +13,25 @@ cargo run --release --locked
 cargo run --release --locked -- 64 16 4 40
 ```
 
-The executable prints CSV. Read the [initial measurements and limitations](results/README.md) before interpreting speedups. The experiment uses synthetic EIP-1559 calls with trusted senders at Shanghai rules. It produces no relay submissions. Comparison against [Flashbots rbuilder](https://github.com/flashbots/rbuilder) remains future work.
+The executable prints CSV. Read the [initial measurements and limitations](results/README.md) before interpreting speedups. The experiment uses synthetic EIP-1559 calls with trusted senders at Shanghai rules. It produces no relay submissions. The optional mainnet replay below compares the Flashbots rbuilder simulation cache with a length-indexed checkpoint cache.
 
-## How the prototype works
+## Mainnet replay
+
+The [mainnet results](results/mainnet/README.md) cover 1,067 signed transactions across five blocks. The replay feature adds a separate witness-backed LEVM path, the pinned rbuilder simulation cache and REVM. No node or ethrexdb instance is required.
+
+```sh
+# Bundled four-transaction fixture
+cargo test --release --locked --features replay
+cargo run --release --locked --features replay --bin replay -- 24 25087668
+# Fetch the four larger witnesses and run all comparisons
+sh fixtures/fetch.sh
+cargo run --release --locked --features replay --bin replay -- 24
+cargo run --release --locked --features replay --bin replay -- cache-scale
+```
+
+The first argument sets the round count, followed by optional block numbers. The replay checks canonical receipts and compares warm suffix execution. Full builder search and bid quality remain open.
+
+## How the synthetic prototype works
 
 ```rust
 use ethrex_builder::workload::{increment, parent};
@@ -53,6 +69,7 @@ Reuse requires an exact match on the parent, execution environment, ordered pref
 ## Implementation sequence
 
 - [x] Run synthetic Shanghai calls sequentially and from immutable prefix checkpoints. Compare reports, gas, winner and rebuilt state root.
+- [x] Replay signed mainnet blocks and compare checkpoint lookup and suffix execution with the pinned rbuilder cache.
 - [ ] Replay timestamped orders against a pinned rbuilder baseline. Preserve the input trace and configuration for paired comparisons.
 - [ ] Build a sequential Ethrex reference implementation and compare execution outputs against independent validation.
 - [ ] Measure fork latency, first-write cost, bytes copied and time to a completed payload.
