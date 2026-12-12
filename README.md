@@ -1,6 +1,8 @@
 # ethrex-builder
 
-An offline block-building experiment using [Ethrex LEVM](https://github.com/lambdaclass/ethrex/tree/aff30915be23fee314a3f3f86116e75c96095f68/crates/vm/levm). The first prototype compares replaying every candidate from scratch with executing a common prefix once. The storage adapter is in memory and has no ethrexdb dependency.
+An offline block-building experiment using [Ethrex LEVM](https://github.com/lambdaclass/ethrex/tree/aff30915be23fee314a3f3f86116e75c96095f68/crates/vm/levm). The first prototype compares replaying every candidate from scratch with executing a common prefix once. The default prototype uses in-memory storage. The optional candidate benchmark adds private ethrexdb branches.
+
+[Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Benchmark protocol](BENCHMARKS.md) · [Candidate results](results/branches/README.md)
 
 ## Run
 
@@ -31,6 +33,18 @@ cargo run --release --locked --features replay --bin replay -- cache-scale
 ```
 
 For replay, pass an optional `--uncached-parent` to disable shared witness reads in both engines, then a round count and optional block numbers. The replay checks canonical receipts and compares warm suffix execution. Full builder search and bid quality remain open.
+
+## Candidate roots
+
+The `branches` feature pins [ethrexdb draft PR #1](https://github.com/lambdaclass/ethrexdb/pull/1). Cargo may require Git access to the private dependency during resolution even with the feature disabled. No running node is needed.
+
+```sh
+cargo test --release --locked --all-features
+sh fixtures/fetch.sh
+cargo run --release --locked --features branches --bin replay -- candidates 24 25087668 25087407
+```
+
+[Four policies](results/branches/README.md) compare sharing Merkle work with finalizing each candidate separately or only the winner. The alternative roots use a partial witness-derived state and cannot appear in a mainnet header.
 
 ## How the synthetic prototype works
 
@@ -67,12 +81,4 @@ Late orders can change the end of an otherwise competitive block. Test whether r
 
 Reuse requires an exact match on the parent, execution environment, ordered prefix and applicable order rules. Handle cancellations, replacements, reverts and gas or blob limits before accepting a candidate. A branch must see its own writes, deletions and storage wipes without affecting its siblings.
 
-## Implementation sequence
-
-- [x] Run synthetic Shanghai calls sequentially and from immutable prefix checkpoints. Compare reports, gas, winner and rebuilt state root.
-- [x] Replay signed mainnet blocks and compare checkpoint lookup and suffix execution with the pinned rbuilder cache.
-- [ ] Replay timestamped orders against a pinned rbuilder baseline. Preserve the input trace and configuration for paired comparisons.
-- [ ] Build a sequential Ethrex reference implementation and compare execution outputs against independent validation.
-- [ ] Measure fork latency, first-write cost, bytes copied and time to a completed payload.
-- [ ] Experiment with reusing verified Merkle work on the best candidates. Keep root computation separate from publishing a block.
-- [ ] Compare search strategies under fixed time and memory budgets. Run shadow builds before considering live bidding.
+See the [roadmap](ROADMAP.md) for completed work, next experiments and acceptance criteria.

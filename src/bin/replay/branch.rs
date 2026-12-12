@@ -27,6 +27,10 @@ impl Prefix {
     pub fn new(r: &Replay, len: usize) -> Result<Self> {
         let mut db = Evm::new_for_l1(r.db.clone(), Arc::new(NativeCrypto)).db;
         execute(r, &mut db, 0..len, true, &mut VmScratch::new())?;
+        Self::from_executed(r, len, db)
+    }
+
+    pub(super) fn from_executed(r: &Replay, len: usize, db: GeneralizedDatabase) -> Result<Self> {
         // Parent bytecode remains accessible through the witness. Newly
         // created code is needed even when only its account was checkpointed.
         let source = r.db.read_lock()?;
@@ -47,17 +51,32 @@ impl Prefix {
         check: bool,
         scratch: &mut VmScratch,
     ) -> Result<(u64, U256)> {
+        let mut db = self.child();
+        execute(r, &mut db, self.len..end, check, scratch)
+    }
+
+    // The score-only shared-base constructor disables initial state tracking.
+    // To extract a suffix delta, use the normal journal with the same read layer.
+    #[cfg(feature = "branches")]
+    pub(super) fn tracked_child(&self) -> GeneralizedDatabase {
+        let mut db = GeneralizedDatabase::new(self.store.clone());
+        db.shared_base = Some(self.accounts.clone());
+        db.codes.clone_from(&self.deployed);
+        db
+    }
+
+    fn child(&self) -> GeneralizedDatabase {
         let mut db =
             GeneralizedDatabase::new_with_shared_base(self.store.clone(), self.accounts.clone());
         db.codes.clone_from(&self.deployed);
-        execute(r, &mut db, self.len..end, check, scratch)
+        db
     }
 }
 
-fn execute(
+pub(super) fn execute(
     r: &Replay,
     db: &mut GeneralizedDatabase,
-    indices: std::ops::Range<usize>,
+    indices: impl IntoIterator<Item = usize>,
     check: bool,
     scratch: &mut VmScratch,
 ) -> Result<(u64, U256)> {

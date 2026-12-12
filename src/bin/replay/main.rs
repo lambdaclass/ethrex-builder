@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 mod branch;
 mod cache_scale;
+#[cfg(feature = "branches")]
+mod candidates;
 mod flashbots;
 mod index;
 mod parent;
@@ -268,6 +270,10 @@ fn measure(r: &Replay, prefix: usize, rounds: usize) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    #[cfg(feature = "branches")]
+    if std::env::args().nth(1).as_deref() == Some("candidates") {
+        return candidates::run(std::env::args().skip(2));
+    }
     if std::env::args().skip(1).eq(["cache-scale"]) {
         return cache_scale::run(&load(25087407, true)?, 100);
     }

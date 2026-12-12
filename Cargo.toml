@@ -6,6 +6,9 @@ publish = false
 default-run = "ethrex-builder"
 
 [dependencies]
+ethrex-trie = { git = "https://github.com/lambdaclass/ethrex", rev = "aff30915be23fee314a3f3f86116e75c96095f68", default-features = false, optional = true }
+ethrex-rlp = { git = "https://github.com/lambdaclass/ethrex", rev = "aff30915be23fee314a3f3f86116e75c96095f68", default-features = false, optional = true }
+ethrexdb = { git = "https://github.com/lambdaclass/ethrexdb.git", rev = "2c7f047e9c2cf83206135040a00ac2e82639366e", optional = true }
 ethrex-common = { git = "https://github.com/lambdaclass/ethrex", rev = "aff30915be23fee314a3f3f86116e75c96095f68", default-features = false }
 ethrex-crypto = { git = "https://github.com/lambdaclass/ethrex", rev = "aff30915be23fee314a3f3f86116e75c96095f68", default-features = false, features = ["secp256k1"] }
 ethrex-levm = { git = "https://github.com/lambdaclass/ethrex", rev = "aff30915be23fee314a3f3f86116e75c96095f68", default-features = false }
@@ -31,6 +34,7 @@ path = "src/bin/replay/main.rs"
 required-features = ["replay"]
 
 [features]
+branches = ["replay", "dep:ethrexdb", "dep:ethrex-trie", "dep:ethrex-rlp"]
 replay = [
     "dep:ethrex-vm",
     "dep:anyhow",

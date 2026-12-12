@@ -53,6 +53,24 @@ impl Parent {
         }
     }
 
+    #[cfg(feature = "branches")]
+    pub(super) fn captured_reads(&self) -> anyhow::Result<super::candidates::Projection> {
+        let reads = self
+            .reads
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("expected a cached witness"))?;
+        let accounts = reads.accounts.read();
+        let slots = reads.slots.read();
+        anyhow::ensure!(
+            accounts.len() < ACCOUNT_LIMIT && slots.len() < SLOT_LIMIT,
+            "read cache may have saturated, cannot project the witness"
+        );
+        Ok(super::candidates::Projection {
+            accounts: accounts.clone(),
+            slots: slots.clone(),
+        })
+    }
+
     pub fn read_lock(
         &self,
     ) -> Result<std::sync::RwLockReadGuard<'_, GuestProgramState>, GuestProgramStateError> {
