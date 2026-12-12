@@ -4,6 +4,8 @@ mod branch;
 mod cache_scale;
 mod flashbots;
 mod index;
+mod parent;
+mod prepared;
 use anyhow::{Context, Result, ensure};
 use ethrex_common::{
     Address,
@@ -18,6 +20,7 @@ use ethrex_common::{
     validate_requests_hash,
 };
 use ethrex_crypto::NativeCrypto;
+use ethrex_levm::{Environment, vm::VmScratch};
 use ethrex_vm::{Evm, GuestProgramStateWrapper};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -31,9 +34,10 @@ struct Fixture {
 
 struct Replay {
     block: Block,
-    db: GuestProgramStateWrapper,
+    db: parent::Parent,
     receipts: Vec<Receipt>,
     senders: Vec<Address>,
+    environments: Vec<Environment>,
     config: ChainConfig,
 }
 
@@ -53,7 +57,7 @@ fn witness_db(w: ExecutionWitness, b: &Block) -> Result<GuestProgramStateWrapper
     Ok(db)
 }
 
-fn load(number: u64) -> Result<Replay> {
+fn load(number: u64, cached: bool) -> Result<Replay> {
     let file = format!("{number}.json.gz");
     let checks = include_str!("../../../fixtures/SHA256SUMS");
     let expected = checks
@@ -103,16 +107,21 @@ fn load(number: u64) -> Result<Replay> {
     // Start a fresh parent and apply pre-block system operations exactly once.
     // Neither engine sees the canonical post-state.
     let mut db = witness_db(w, &block)?;
-    // REVM requests sender delegation code that the LEVM witness for
-    // 25087554 omits. The 23-byte preimage comes from fixture 25087407.
-    if number == 25087554 {
-        let data = alloy_primitives::hex::decode("ef0100d2e28229f6f2c235e57de2ebc727025a1d0530fb")?;
+    // REVM sometimes requests code missing from a minimal LEVM witness.
+    // Supplement only the content-addressed bytecode table after validation.
+    for line in include_str!("../../../fixtures/code-preimages.txt").lines() {
+        let mut fields = line.split_ascii_whitespace();
+        let block_id = fields.next().context("missing block")?.parse::<u64>()?;
+        if block_id != number {
+            continue;
+        }
+        let hash = fields.next().context("missing code hash")?;
+        let data = alloy_primitives::hex::decode(fields.next().context("missing bytecode")?)?;
+        ensure!(fields.next().is_none());
         let code = ethrex_common::types::Code::from_bytecode(data.into(), &NativeCrypto);
         ensure!(
-            code.hash.0
-                == alloy_primitives::hex!(
-                    "73259c7a28874297ba85048262454e5afbae5c69e028ba50d2d798f8103d2b45"
-                )
+            alloy_primitives::hex::encode(code.hash.0) == hash,
+            "bytecode hash mismatch"
         );
         db.write_lock()?.codes_hashed.insert(code.hash, code);
     }
@@ -131,9 +140,11 @@ fn load(number: u64) -> Result<Replay> {
         senders.len(),
         result.block_gas_used
     );
+    let environments = prepared::environments(&block, &config, &senders)?;
     Ok(Replay {
+        environments,
         block,
-        db,
+        db: parent::Parent::new(db, cached),
         receipts: result.receipts,
         senders,
         config,
@@ -175,6 +186,7 @@ fn percentile(samples: &mut [u128], pct: usize) -> u128 {
 }
 
 fn measure(r: &Replay, prefix: usize, rounds: usize) -> Result<()> {
+    let mut scratch = VmScratch::new();
     let head = Arc::new(branch::Prefix::new(r, prefix)?);
     let cache = flashbots::Baseline::new(r, prefix)?;
     let mut index = index::Index::new();
@@ -186,7 +198,7 @@ fn measure(r: &Replay, prefix: usize, rounds: usize) -> Result<()> {
         let end = prefix + suffix;
         // The persistent handles are scoped to one parent, environment and
         // exact ordering. Verify all outcomes before turning off receipt checks.
-        let expected = head.suffix(r, end, true)?;
+        let expected = head.suffix(r, end, true, &mut scratch)?;
         ensure!(
             cache.suffix(r, end, true)? == expected,
             "suffix gas or beneficiary mismatch"
@@ -209,11 +221,11 @@ fn measure(r: &Replay, prefix: usize, rounds: usize) -> Result<()> {
                         let (n, found) =
                             index.get(&cache.ids[..end]).context("missing checkpoint")?;
                         ensure!(n == found.len);
-                        found.suffix(r, end, false)?
+                        found.suffix(r, end, false, &mut scratch)?
                     }
                     1 => {
                         ensure!(cache.lookup(end)? == head.len);
-                        head.suffix(r, end, false)?
+                        head.suffix(r, end, false, &mut scratch)?
                     }
                     _ => cache.suffix(r, end, false)?,
                 };
@@ -257,10 +269,11 @@ fn measure(r: &Replay, prefix: usize, rounds: usize) -> Result<()> {
 
 fn main() -> Result<()> {
     if std::env::args().skip(1).eq(["cache-scale"]) {
-        return cache_scale::run(&load(25087407)?, 100);
+        return cache_scale::run(&load(25087407, true)?, 100);
     }
-    let args = std::env::args()
-        .skip(1)
+    let mut args = std::env::args().skip(1).peekable();
+    let cached = args.next_if(|a| a == "--uncached-parent").is_none();
+    let args = args
         .map(|a| a.parse::<u64>())
         .collect::<Result<Vec<_>, _>>()?;
     let rounds = args.first().copied().unwrap_or(24);
@@ -277,7 +290,7 @@ fn main() -> Result<()> {
         "block,prefix,suffix,rounds,suffix_gas,index_ns,rb_cache_ns,index_levm_ns,rb_cache_levm_ns,rb_cache_revm_ns,index_levm_p95_ns,rb_cache_levm_p95_ns,rb_cache_revm_p95_ns"
     );
     for &n in blocks {
-        let r = load(n).with_context(|| format!("block {n}"))?;
+        let r = load(n, cached).with_context(|| format!("block {n}"))?;
         let len = r.senders.len();
         measure(&r, len / 2, rounds as usize)?;
         if len > 16 {
@@ -293,12 +306,21 @@ mod tests {
 
     #[test]
     fn replay_bundled_mainnet_block() -> Result<()> {
-        let replay = load(25087668)?;
-        ensure!(replay.senders.len() == 4 && replay.block.header.gas_used == 535994);
-        let head = branch::Prefix::new(&replay, 2)?;
-        let baseline = flashbots::Baseline::new(&replay, 2)?;
-        for end in 3..=4 {
-            ensure!(head.suffix(&replay, end, true)? == baseline.suffix(&replay, end, true)?);
+        let mut scratch = VmScratch::new();
+        let mut outcomes = Vec::new();
+        for cached in [true, false] {
+            let replay = load(25087668, cached)?;
+            ensure!(replay.senders.len() == 4 && replay.block.header.gas_used == 535994);
+            let head = branch::Prefix::new(&replay, 2)?;
+            let baseline = flashbots::Baseline::new(&replay, 2)?;
+            for end in [4, 3, 4, 3] {
+                let result = head.suffix(&replay, end, true, &mut scratch)?;
+                ensure!(result == baseline.suffix(&replay, end, true)?);
+                outcomes.push(result);
+            }
+        }
+        for pair in outcomes.as_chunks::<2>().0 {
+            assert_eq!(pair, &outcomes[..2]);
         }
         Ok(())
     }

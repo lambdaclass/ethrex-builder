@@ -66,6 +66,8 @@ Long gaps favor the index because it skips lengths missing from the cache. Misse
 
 ## Reproduce
 
+These measurements use the length index at [c847d1f](https://github.com/lambdaclass/ethrex-builder/commit/c847d1fe5e5f809673688bc5d8530a9bbc0f5606). Check out that revision for this experiment. See [the follow-up](../radix/README.md) for the compressed prefix tree.
+
 From the repository root, with Linux logical CPU 4 available, run the following. Adjust the CPU number for other machines. The fixture script requires curl and sha256sum.
 
 ```sh

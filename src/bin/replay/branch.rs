@@ -10,9 +10,10 @@ use ethrex_levm::{
         Database,
         gen_db::{CacheDB, GeneralizedDatabase},
     },
-    vm::VMType,
+    tracing::LevmCallTracer,
+    vm::{VM, VMType, VmScratch},
 };
-use ethrex_vm::{Evm, backends::levm::LEVM};
+use ethrex_vm::Evm;
 use std::sync::Arc;
 
 pub struct Prefix {
@@ -25,7 +26,7 @@ pub struct Prefix {
 impl Prefix {
     pub fn new(r: &Replay, len: usize) -> Result<Self> {
         let mut db = Evm::new_for_l1(r.db.clone(), Arc::new(NativeCrypto)).db;
-        execute(r, &mut db, 0..len, true)?;
+        execute(r, &mut db, 0..len, true, &mut VmScratch::new())?;
         // Parent bytecode remains accessible through the witness. Newly
         // created code is needed even when only its account was checkpointed.
         let source = r.db.read_lock()?;
@@ -39,11 +40,17 @@ impl Prefix {
         })
     }
 
-    pub fn suffix(&self, r: &Replay, end: usize, check: bool) -> Result<(u64, U256)> {
+    pub fn suffix(
+        &self,
+        r: &Replay,
+        end: usize,
+        check: bool,
+        scratch: &mut VmScratch,
+    ) -> Result<(u64, U256)> {
         let mut db =
             GeneralizedDatabase::new_with_shared_base(self.store.clone(), self.accounts.clone());
         db.codes.clone_from(&self.deployed);
-        execute(r, &mut db, self.len..end, check)
+        execute(r, &mut db, self.len..end, check, scratch)
     }
 }
 
@@ -52,18 +59,23 @@ fn execute(
     db: &mut GeneralizedDatabase,
     indices: std::ops::Range<usize>,
     check: bool,
+    scratch: &mut VmScratch,
 ) -> Result<(u64, U256)> {
     let mut gas = 0;
     for i in indices {
-        let report = LEVM::execute_tx(
-            &r.block.body.transactions[i],
-            r.senders[i],
-            &r.block.header,
+        let mut vm = VM::new_with_scratch(
+            r.environments[i].clone(),
             db,
+            &r.block.body.transactions[i],
+            LevmCallTracer::disabled(),
             VMType::L1,
             &NativeCrypto,
             None,
+            scratch,
         )?;
+        let result = vm.execute();
+        vm.reclaim_into_scratch(scratch);
+        let report = result?;
         gas += report.gas_spent;
         if check {
             r.check(i, report.gas_spent, report.is_success(), &report.logs)?;

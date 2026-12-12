@@ -11,7 +11,7 @@ use ethrex_common::{
     types::{Fork, Log},
 };
 use ethrex_crypto::NativeCrypto;
-use ethrex_vm::{GuestProgramStateWrapper, VmDatabase};
+use ethrex_vm::VmDatabase;
 use revm::{
     Database, ExecuteCommitEvm, MainBuilder,
     context::{BlockEnv, TxEnv},
@@ -42,7 +42,7 @@ impl revm::database_interface::DBErrorMarker for ReadError {}
 
 // Missing keys fall through to the same post-system-call witness used by LEVM.
 struct Parent<'a> {
-    source: &'a GuestProgramStateWrapper,
+    source: &'a super::parent::Parent,
     codes: &'a std::collections::HashMap<B256, Bytecode>,
     prefix: Option<&'a BundleState>,
 }
