@@ -28,7 +28,7 @@ fn flat(a: AccountState) -> db::AccountState {
     }
 }
 
-pub(super) fn convert(updates: &[AccountUpdate]) -> Vec<db::EthrexAccountUpdate> {
+pub(crate) fn convert(updates: &[AccountUpdate]) -> Vec<db::EthrexAccountUpdate> {
     updates
         .iter()
         .map(|u| db::EthrexAccountUpdate {
@@ -53,7 +53,7 @@ pub(super) fn convert(updates: &[AccountUpdate]) -> Vec<db::EthrexAccountUpdate>
 impl Projection {
     /// An independent full trie rebuild with Ethrex, using the uninterrupted
     /// execution delta. No ethrexdb key conversion or Merkle code is shared.
-    pub(super) fn root(&self, updates: &[AccountUpdate]) -> H256 {
+    pub(crate) fn root(&self, updates: &[AccountUpdate]) -> H256 {
         let mut state = self.clone();
         for u in updates {
             if u.removed || u.removed_storage {
@@ -100,7 +100,20 @@ impl Projection {
         )
     }
 
-    pub(super) fn open(&self, number: u64, parent: H256) -> Result<db::Database> {
+    pub(crate) fn open(&self, number: u64, parent: H256) -> Result<db::Database> {
+        self.load_into(
+            number,
+            parent,
+            Arc::new(db::FaultInjectingMemoryStore::new()),
+        )
+    }
+
+    pub(crate) fn load_into(
+        &self,
+        number: u64,
+        parent: H256,
+        store: Arc<dyn db::PageStore>,
+    ) -> Result<db::Database> {
         let mut slots = HashMap::<Address, Vec<_>>::new();
         for (&(a, k), v) in &self.slots {
             if let Some(v) = v.filter(|v| !v.is_zero()) {
@@ -123,7 +136,7 @@ impl Projection {
             .collect();
         ensure!(slots.is_empty(), "slot without parent account");
         let (db, _, root) = db::Database::bulk_load_v6(
-            Arc::new(db::FaultInjectingMemoryStore::new()),
+            store,
             db::Config::default()
                 .cache_bytes(16 << 20)
                 .row_cache_bytes(2 << 20)

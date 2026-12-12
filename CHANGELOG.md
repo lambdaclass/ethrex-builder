@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Pinned [ethrexdb PR #1 at 3855137](https://github.com/lambdaclass/ethrexdb/commit/3855137cdb71484ca8e44cfa0cba9948b61890c0) and added isolated Format v6 snapshot replay.
+- Added authenticated execution block construction, RLP validation, REVM receipt and beneficiary checks and offline Engine request export.
+- Added timestamped orders, bundle rollback, nonce conflict handling, revisions, cancellations and serial or parallel fallback scheduling.
+- Compared three Flashbots builders with greedy and exact sender-prefix selection on restricted public transfers. Added shadow checks for reuse after removing a sender. See [measurements and limitations](results/orders/README.md).
+
 - Added the optional `branches` replay mode with pinned [ethrexdb snapshot branches](https://github.com/lambdaclass/ethrexdb/pull/1). Candidate state remains private to the experiment.
 - Added signed continuations, simple reordered pairs, independent projected trie rebuilds, missing-read checks and stable winner selection.
 - Published [four finalization strategies on ten witnesses](results/branches/README.md), three runs and a summary script. Candidate roots represent the witness working set only.

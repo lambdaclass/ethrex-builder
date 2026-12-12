@@ -106,7 +106,7 @@ pub struct Baseline {
 }
 
 impl Baseline {
-    pub fn new(r: &Replay, prefix: usize) -> Result<Self> {
+    pub(super) fn prepared(r: &Replay) -> Result<Self> {
         let h = &r.block.header;
         ensure!(
             matches!(
@@ -159,8 +159,14 @@ impl Baseline {
             ids,
             env,
             txs,
-            prefix,
+            prefix: 0,
         };
+        Ok(base)
+    }
+
+    pub fn new(r: &Replay, prefix: usize) -> Result<Self> {
+        let mut base = Self::prepared(r)?;
+        base.prefix = prefix;
         let mut db = State::builder()
             .with_database(Parent {
                 source: &r.db,
@@ -195,6 +201,53 @@ impl Baseline {
                 && hit.total_profit == prev.saturating_sub(before)
         );
         Ok(base)
+    }
+
+    // No cached prefix or shared writes with LEVM. System operations have already
+    // been applied to the immutable parent. Compare actual candidate receipts.
+    pub(super) fn check_candidate(
+        &self,
+        r: &Replay,
+        indices: &[usize],
+        receipts: &[ethrex_common::types::Receipt],
+    ) -> Result<U256> {
+        ensure!(indices.len() == receipts.len());
+        let mut db = State::builder()
+            .with_database(Parent {
+                source: &r.db,
+                codes: &self.codes,
+                prefix: None,
+            })
+            .build();
+        let mut evm = revm::handler::MainnetContext::new(&mut db, SpecId::OSAKA)
+            .with_block(self.env.clone())
+            .build_mainnet();
+        let mut gas = 0;
+        for (&i, expected) in indices.iter().zip(receipts) {
+            let output = evm
+                .transact_commit(self.txs[i].clone())
+                .map_err(|e| anyhow::anyhow!("REVM transaction {i}: {e}"))?;
+            gas += output.tx_gas_used();
+            ensure!(
+                gas == expected.cumulative_gas_used
+                    && output.is_success() == expected.succeeded
+                    && output.logs().len() == expected.logs.len(),
+                "REVM receipt mismatch at {i}"
+            );
+            for (a, b) in output.logs().iter().zip(&expected.logs) {
+                ensure!(
+                    a.address.as_slice() == b.address.as_bytes()
+                        && a.data.data.as_ref() == b.data.as_ref()
+                        && a.data
+                            .topics()
+                            .iter()
+                            .map(|t| H256(t.0))
+                            .eq(b.topics.iter().copied()),
+                    "REVM log mismatch at {i}"
+                );
+            }
+        }
+        self.balance(evm.ctx.journaled_state.database)
     }
 
     fn balance(&self, db: &mut State<Parent<'_>>) -> Result<U256> {

@@ -5,8 +5,12 @@ mod cache_scale;
 #[cfg(feature = "branches")]
 mod candidates;
 mod flashbots;
+#[cfg(feature = "branches")]
+mod full;
 mod index;
+mod orders;
 mod parent;
+mod payload;
 mod prepared;
 use anyhow::{Context, Result, ensure};
 use ethrex_common::{
@@ -41,6 +45,7 @@ struct Replay {
     senders: Vec<Address>,
     environments: Vec<Environment>,
     config: ChainConfig,
+    witness: ExecutionWitness,
 }
 
 fn witness_db(w: ExecutionWitness, b: &Block) -> Result<GuestProgramStateWrapper> {
@@ -108,7 +113,7 @@ fn load(number: u64, cached: bool) -> Result<Replay> {
     );
     // Start a fresh parent and apply pre-block system operations exactly once.
     // Neither engine sees the canonical post-state.
-    let mut db = witness_db(w, &block)?;
+    let mut db = witness_db(w.clone(), &block)?;
     // REVM sometimes requests code missing from a minimal LEVM witness.
     // Supplement only the content-addressed bytecode table after validation.
     for line in include_str!("../../../fixtures/code-preimages.txt").lines() {
@@ -144,6 +149,7 @@ fn load(number: u64, cached: bool) -> Result<Replay> {
     );
     let environments = prepared::environments(&block, &config, &senders)?;
     Ok(Replay {
+        witness: w,
         environments,
         block,
         db: parent::Parent::new(db, cached),
@@ -270,6 +276,16 @@ fn measure(r: &Replay, prefix: usize, rounds: usize) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    #[cfg(feature = "branches")]
+    if std::env::args().nth(1).as_deref() == Some("full") {
+        return full::run(std::env::args().skip(2));
+    }
+    if std::env::args().nth(1).as_deref() == Some("orders") {
+        return orders::run(std::env::args().skip(2));
+    }
+    if std::env::args().nth(1).as_deref() == Some("payload") {
+        return payload::run(std::env::args().skip(2));
+    }
     #[cfg(feature = "branches")]
     if std::env::args().nth(1).as_deref() == Some("candidates") {
         return candidates::run(std::env::args().skip(2));

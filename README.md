@@ -34,6 +34,32 @@ cargo run --release --locked --features replay --bin replay -- cache-scale
 
 For replay, pass an optional `--uncached-parent` to disable shared witness reads in both engines, then a round count and optional block numbers. The replay checks canonical receipts and compares warm suffix execution. Full builder search and bid quality remain open.
 
+## Payload reconstruction and timed orders
+
+[Public order replay and transfer comparison](results/orders/README.md) covers 1,057 public first sightings, 84 Flashbots solver runs and a restricted optimality check. The timed search and transfer comparison are separate experiments.
+
+```sh
+cargo build --release --locked --features branches --bin replay
+bin="${CARGO_TARGET_DIR:-target}/release/replay"
+out=$(mktemp -d)
+"$bin" payload 25087668 all "$out/canonical.rlp"
+"$bin" payload 25087668 0,1 "$out/alternative.json"
+```
+
+Pass zero-based transaction indices from the signed fixture, `empty` or `all`. An output path ending in `.json` writes an offline [engine_newPayloadV4](https://github.com/ethereum/execution-apis/blob/main/src/engine/prague.md#engine_newpayloadv4) request. Other paths receive block RLP. These candidates compute the full Ethereum trie root using authenticated witness paths. The separate projection experiment below has different semantics.
+
+After [extracting traces](results/orders/README.md#reproduce), run `replay orders search TRACE.json` for a serial fallback or `replay orders parallel TRACE.json` for concurrent fallback construction. An optional final file path receives the eligible winner at 100 ms as an offline Engine request. Both commands print one CSV row per deadline. No request is sent.
+
+Traces use `block`, `parent`, `start_ms` and a sorted `events` array. Each event carries `at_ms` in Unix milliseconds, a string `id`, and ordered `txs` containing hashes of signed transactions from the fixture. Each list is atomic. Set `allow_reverts` to true to accept reverted transactions. Reuse an ID to replace an order or send an empty list to cancel it. An earlier revision stays invalid after replacement. Public traces contain individual orders and lack private cancellations. Store private data outside Git.
+
+## Full-state replay
+
+```sh
+"$bin" full /path/to/isolated-snapshot ancestors.json block1.rlp block2.rlp
+```
+
+Use an isolated Format v6 copy containing `ethrexdb.dat` and `ethrexdb.code`. The database opens files exclusively and can maintain its sidecar index. Avoid live or shared working files. Supply up to 256 contiguous Ethrex JSON headers oldest first ending at the exact database head, then one canonical RLP file per child. The Osaka/BPO command accepts 1–32 blocks subject to the private branch memory limit. It checks the parent hash and root, executes with LEVM, verifies commitments, keeps newly deployed code private and checks the canonical head remains unchanged. Missing ancestors, code, invalid headers or mismatched roots fail the replay.
+
 ## Candidate roots
 
 The `branches` feature pins [ethrexdb draft PR #1](https://github.com/lambdaclass/ethrexdb/pull/1). Cargo may require Git access to the private dependency during resolution even with the feature disabled. No running node is needed.

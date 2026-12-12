@@ -10,13 +10,21 @@ Our target is the highest independently valid proposer payment ready by a fixed 
 
 ## 1. Build a trustworthy comparison
 
-- [ ] Implement a sequential reference on a complete pinned parent. Include system operations, withdrawals, requests, blob limits, receipts, applicable access lists, payments, refunds and serialization. Validate the finished block independently, including proposer balance and actual builder margin.
+- [x] Reconstruct ten canonical RLP blocks byte for byte, validate alternative execution payloads and compare transaction receipts in REVM.
+- [x] Implement Format v6 snapshot replay, exercise a small sealed database and verify private roots without publishing the branch.
+- [x] Ingest first sightings from Flashbots and compare three pinned rbuilder algorithms on [restricted transfers](results/orders/README.md).
+- [ ] Run on an isolated mainnet snapshot with matching parent headers and RLP blocks. Validate exported Engine requests on a second client.
+- [ ] Add arbitrary signed orders beyond the witness, blob sidecars, refunds and a signed proposer payment. Reject any bid that violates the configured margin.
+
 - [ ] Capture authorized timestamped orders, cancellations and replacements with bundle atomicity and revert rules. Keep private order data out of Git. Use synthetic arrival schedules for deterministic tests and report those separately.
 - [ ] Feed identical inputs to sequential Ethrex, branching Ethrex and pinned rbuilder. Match CPUs, memory, fork rules and deadlines. First force identical candidate sequences to expose correctness or accounting differences. Then let each builder search independently.
 
 Exit when a replay can explain every scored payment and reject invalid, late, stale or cancelled results. The first output should be a curve of affordable proposer payment over time per slot.
 
 ## 2. Keep a fallback while exploring better blocks
+
+- [x] Compare serial and concurrent cancellation-safe fallback construction at five cutoffs. Test stale parents, replacements, cancellation and atomic rollback.
+- [ ] Reduce time to first eligible payload, especially below 20 ms. Measure fallback availability and value separately.
 
 - [ ] Compare finalizing every candidate, finalizing the winner at the end and keeping one completed fallback while a challenger runs. Start with a quick feasible block. Reserve the measured finalization and delivery budget before starting another attempt.
 - [ ] Inject a valuable late order, a cancellation of the current leader and a parent change at controlled offsets. A cancelled fallback loses eligibility immediately. A changed parent invalidates the whole search.
@@ -30,6 +38,7 @@ Choose a policy on calibration slots, then freeze it. Require higher payment by 
 
 [Exploiting Multi-Core Parallelism in Blockchain Validation and Construction](https://arxiv.org/abs/2602.03444) models reward under time and conflict constraints. Adapt its exact-versus-heuristic comparison to bundles whose values change with ordering.
 
+- [x] Measure the exact uniform-gas sender-prefix bound. The optimizer matched the best rbuilder gross fees across 28 in-sample cases.
 - [ ] Freeze the surrounding block and enumerate legal subsets and permutations of up to six competing orders offline. Execute each with LEVM, including the downstream suffix and payment. Record the best valid value within this restricted set. Use only orders visible by the chosen cutoff.
 - [ ] Compare greedy ordering, conflict-group search and a search that spends the next millisecond on the group with the highest estimated additional payment per millisecond. Report missed wei against the restricted optimum, CPU time and deadline misses. Include nonce chains, overlapping pools, independent orders and cancellations. Expand to larger groups only if the opportunity is material.
 
@@ -37,6 +46,7 @@ Choose a policy on calibration slots, then freeze it. Require higher payment by 
 
 [Forerunner](https://www.microsoft.com/en-us/research/wp-content/uploads/2021/09/Forerunner_final_full.pdf) explores speculative reuse under execution constraints. Start with stricter exact input matching in shadow mode.
 
+- [x] Re-execute simple transfers after removing a sender and compare predicted reusable effects. No speculative result is accepted.
 - [ ] Replace one early order and replay the entire suffix. Record account existence, balances, nonce, code, storage, reads in reverted calls, block context, fee recipient effects and gas constraints. Treat incomplete traces or unsupported semantics as misses.
 - [ ] Predict which transactions could reuse a result. Always re-execute and compare state changes, gas, success, logs, return values and receipt accounting. Block adoption on any false acceptance. Compare saved execution time against tracking, validation and patch costs across low and high conflict traces.
 

@@ -1573,6 +1573,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
  "thiserror",
  "uuid",
 ]
@@ -1702,7 +1703,7 @@ dependencies = [
 [[package]]
 name = "ethrexdb"
 version = "0.3.0"
-source = "git+https://github.com/lambdaclass/ethrexdb.git?rev=2c7f047e9c2cf83206135040a00ac2e82639366e#2c7f047e9c2cf83206135040a00ac2e82639366e"
+source = "git+https://github.com/lambdaclass/ethrexdb.git?rev=3855137cdb71484ca8e44cfa0cba9948b61890c0#3855137cdb71484ca8e44cfa0cba9948b61890c0"
 dependencies = [
  "arc-swap",
  "bytes",
@@ -4121,6 +4122,19 @@ name = "tap"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "55937e1799185b12863d447f42597ed69d9928686b8d88a1df17376a097d8369"
+
+[[package]]
+name = "tempfile"
+version = "3.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
+dependencies = [
+ "fastrand",
+ "getrandom 0.4.4",
+ "once_cell",
+ "rustix",
+ "windows-sys",
+]
 
 [[package]]
 name = "thiserror"

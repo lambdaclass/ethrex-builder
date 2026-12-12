@@ -19,7 +19,8 @@ use ethrexdb::{
     build_flat_block_update_from_account_updates,
 };
 pub(super) use projection::Projection;
-use projection::{Reader, convert};
+use projection::Reader;
+pub(super) use projection::convert;
 use std::{hint::black_box, sync::Arc, time::Instant};
 
 #[derive(Clone, Copy, Debug)]
