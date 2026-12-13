@@ -131,6 +131,24 @@ impl<'a> Simulator<'a> {
 }
 
 pub(super) fn plan(r: &Replay, t: &Tape, active: &[usize], limit: u64, rank: bool) -> Result<Plan> {
+    greedy(r, t, active, limit, rank, false)
+}
+
+// A small first candidate can finish while the other worker searches.
+// Only stop between atomic orders, after measuring a positive balance delta.
+fn greedy(
+    r: &Replay,
+    t: &Tape,
+    active: &[usize],
+    limit: u64,
+    rank: bool,
+    first_paying: bool,
+) -> Result<Plan> {
+    let target = if first_paying {
+        Some(opening(r)?)
+    } else {
+        None
+    };
     let mut state = State::new(r);
     let mut sim = Simulator::new(r, t, limit)?;
     let header = &r.block.header;
@@ -148,6 +166,9 @@ pub(super) fn plan(r: &Replay, t: &Tape, active: &[usize], limit: u64, rank: boo
             )
         });
     }
+    if first_paying {
+        pending.truncate(16);
+    }
     while !pending.is_empty() && limit - state.gas >= 21000 {
         let prev = state.plan.indices.len();
         let mut retry = vec![];
@@ -160,6 +181,11 @@ pub(super) fn plan(r: &Replay, t: &Tape, active: &[usize], limit: u64, rank: boo
                 && let Some(next) = sim.append(&state, revision, None)
             {
                 state = next;
+                if let Some(initial) = target
+                    && state.score(r)? > initial
+                {
+                    return Ok(state.plan);
+                }
             }
         }
         if state.plan.indices.len() == prev {
@@ -167,7 +193,11 @@ pub(super) fn plan(r: &Replay, t: &Tape, active: &[usize], limit: u64, rank: boo
         }
         pending = retry;
     }
-    Ok(state.plan)
+    Ok(if first_paying {
+        Plan::default()
+    } else {
+        state.plan
+    })
 }
 
 fn check(t: &Tape, plan: &Plan, payload: &payload::Payload, expected: Option<U256>) -> Result<()> {
@@ -202,6 +232,7 @@ fn tip_longer(r: &Replay, t: &Tape, active: &[usize]) -> Result<Plan> {
 
 #[derive(Clone, Copy)]
 enum Policy {
+    First,
     Tip,
     Arrival,
     Longer,
@@ -251,15 +282,32 @@ pub(super) fn run(r: &Replay, t: &Tape, output: Option<String>, mode: &str) -> R
     let mut failures = vec![];
     // Capture completion before joining. A later challenger cannot backdate
     // its result and a slow challenger cannot erase a completed fallback.
+    let mut secondary = Vec::new();
+    let mut extra_failures = Vec::new();
     std::thread::scope(|scope| -> Result<()> {
+        use Policy::*;
         let worker = if mode != "search" {
-            Some(scope.spawn(fallback))
+            Some(scope.spawn(|| -> Result<()> {
+                secondary.push(fallback()?);
+                if mode == "early" {
+                    explore(
+                        r,
+                        t,
+                        &verifier,
+                        now,
+                        &mut secondary,
+                        &mut extra_failures,
+                        &[First, Longer, Tip, Arrival],
+                    )?;
+                }
+                Ok(())
+            }))
         } else {
             ready.push(fallback()?);
             None
         };
-        use Policy::*;
         let policies: &[Policy] = match mode {
+            "early" => &[Conflict],
             "conflict" => &[Conflict, Longer, Tip, Arrival],
             "conflict-late" => &[Longer, Tip, Arrival, Conflict],
             "longer" => &[Longer, Tip, Arrival],
@@ -267,14 +315,15 @@ pub(super) fn run(r: &Replay, t: &Tape, output: Option<String>, mode: &str) -> R
         };
         explore(r, t, &verifier, now, &mut ready, &mut failures, policies)?;
         if let Some(worker) = worker {
-            ready.push(
-                worker
-                    .join()
-                    .map_err(|_| anyhow::anyhow!("fallback worker failed"))??,
-            );
+            worker
+                .join()
+                .map_err(|_| anyhow::anyhow!("fallback worker failed"))??;
         }
         Ok(())
     })?;
+    ready.extend(secondary);
+    failures.extend(extra_failures);
+    failures.sort_unstable();
     for ms in [5, 10, 20, 50, 100] {
         let active = t.active(ms * 1000);
         let failed = failures.partition_point(|us| *us <= ms * 1000);
@@ -329,12 +378,20 @@ fn explore(
             std::thread::sleep(Duration::from_micros(next.saturating_sub(now())));
             continue;
         }
-        for policy in policies {
+        // Pick from the visible prefix only. On a large tape, expensive
+        // component probing competes with the first full greedy block.
+        let selected = match policies {
+            [Policy::Conflict] if active.len() > 16 => &[Policy::Tip, Policy::Arrival][..],
+            [Policy::First, ..] if active.len() > 16 => &[Policy::First][..],
+            _ => policies,
+        };
+        for policy in selected {
             if now() >= LIMIT {
                 break;
             }
             let limit = r.block.header.gas_limit;
             let (plan, expected) = match policy {
+                Policy::First => (greedy(r, t, &active, limit, true, true)?, None),
                 Policy::Tip => (plan(r, t, &active, limit, true)?, None),
                 Policy::Arrival => (plan(r, t, &active, limit, false)?, None),
                 Policy::Longer => (tip_longer(r, t, &active)?, None),
@@ -370,6 +427,53 @@ fn explore(
         }
         last = Some(active);
     }
+    Ok(())
+}
+
+// Match each returned atomic order to an entire active revision, then score it
+// on a fresh parent. The upstream adapter's mock root never enters a payload.
+pub(super) fn score(r: &Replay, t: &Tape) -> Result<()> {
+    #[derive(Deserialize)]
+    struct Selection {
+        orders: Vec<Vec<H256>>,
+        gross: String,
+    }
+    let proposed: Selection = serde_json::from_reader(std::io::stdin())?;
+    let mut active = HashMap::new();
+    for id in t.active(0) {
+        let hashes: Vec<_> = t.orders[id]
+            .indices
+            .iter()
+            .map(|&i| r.block.body.transactions[i].hash(&NativeCrypto))
+            .collect();
+        ensure!(
+            active.insert(hashes, id).is_none(),
+            "ambiguous repeated order"
+        );
+    }
+    let mut plan = Plan::default();
+    for hashes in proposed.orders {
+        let id = active
+            .remove(&hashes)
+            .context("unknown, repeated or partial order")?;
+        plan.revisions.push(id);
+        plan.indices.extend(&t.orders[id].indices);
+    }
+    let candidate = payload::build(r, &Baseline::prepared(r)?, &plan.indices)?;
+    check(t, &plan, &candidate, None)?;
+    let gross = candidate
+        .balance
+        .checked_sub(opening(r)?)
+        .context("negative result")?;
+    ensure!(
+        gross.to_string() == proposed.gross,
+        "gross disagreement (reported {}, replayed {gross})",
+        proposed.gross
+    );
+    println!(
+        "{}",
+        serde_json::json!({"indices":plan.indices,"gross":gross.to_string()})
+    );
     Ok(())
 }
 
@@ -435,6 +539,26 @@ mod tests {
         assert_eq!(p.revisions, vec![3]);
         assert_eq!(p.indices, vec![0]);
         assert!(plan(&r, &t, &[3], 20000, true)?.indices.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn early_candidate_preserves_the_entire_bundle() -> Result<()> {
+        let r = load(25087668, true)?;
+        let mut t = tape();
+        t.orders[0].indices = vec![0, 1, 2];
+        let limit = r.block.header.gas_limit;
+        let seed = greedy(&r, &t, &[0], limit, true, true)?;
+        assert_eq!(seed.indices, [0, 1, 2]);
+        assert_eq!(seed.revisions, [0]);
+        // Enough gas for the first transfer alone cannot admit a partial order.
+        assert!(
+            greedy(&r, &t, &[0], 100_000, true, true)?
+                .indices
+                .is_empty()
+        );
+        t.orders[0].indices = vec![3];
+        assert!(greedy(&r, &t, &[0], limit, true, true)?.indices.is_empty());
         Ok(())
     }
 

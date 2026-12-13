@@ -47,7 +47,7 @@ struct Replay {
     senders: Vec<Address>,
     environments: Vec<Environment>,
     config: ChainConfig,
-    witness: ExecutionWitness,
+    base: parent::Authenticated,
 }
 
 fn witness_db(w: ExecutionWitness, b: &Block) -> Result<GuestProgramStateWrapper> {
@@ -75,12 +75,13 @@ fn load(number: u64, cached: bool) -> Result<Replay> {
         .find(|(_, name)| *name == file)
         .context("unknown fixture")?
         .0;
-    let bytes = std::fs::read(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("fixtures")
-            .join(file),
-    )
-    .context("run sh fixtures/fetch.sh first")?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    #[cfg(feature = "branches")]
+    let root = root
+        .parent()
+        .context("integration manifest outside repository")?;
+    let bytes = std::fs::read(root.join("fixtures").join(file))
+        .context("run sh fixtures/fetch.sh first")?;
     ensure!(
         format!("{:x}", Sha256::digest(&bytes)) == expected,
         "fixture hash mismatch"
@@ -115,7 +116,8 @@ fn load(number: u64, cached: bool) -> Result<Replay> {
     );
     // Start a fresh parent and apply pre-block system operations exactly once.
     // Neither engine sees the canonical post-state.
-    let mut db = witness_db(w.clone(), &block)?;
+    let base = parent::Authenticated::new(w, &block)?;
+    let mut db = base.fork(&block)?;
     // REVM sometimes requests code missing from a minimal LEVM witness.
     // Supplement only the content-addressed bytecode table after validation.
     for line in include_str!("../../../fixtures/code-preimages.txt").lines() {
@@ -151,7 +153,7 @@ fn load(number: u64, cached: bool) -> Result<Replay> {
     );
     let environments = prepared::environments(&block, &config, &senders)?;
     Ok(Replay {
-        witness: w,
+        base,
         environments,
         block,
         db: parent::Parent::new(db, cached),

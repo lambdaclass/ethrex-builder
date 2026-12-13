@@ -109,6 +109,57 @@ impl VmDatabase for Parent {
     }
 }
 
+// A wrapper clone aliases the same mutable database. Keep the authenticated
+// pre-system-call parent private. Only embedded trie nodes (Arc<Node>) and
+// immutable bytecode are shared. Each child gets its own roots, dirty paths,
+// verification flags and write lock. No child can publish back to this parent.
+pub(super) struct Authenticated(GuestProgramStateWrapper);
+
+impl Authenticated {
+    pub fn new(
+        witness: ethrex_common::types::block_execution_witness::ExecutionWitness,
+        block: &ethrex_common::types::Block,
+    ) -> anyhow::Result<Self> {
+        Ok(Self(super::witness_db(witness, block)?))
+    }
+
+    pub fn fork(
+        &self,
+        block: &ethrex_common::types::Block,
+    ) -> anyhow::Result<GuestProgramStateWrapper> {
+        use ethrex_trie::Trie;
+        let base = self.0.read_lock()?;
+        anyhow::ensure!(
+            base.first_block_number == block.header.number
+                && base.parent_block_header.hash() == block.header.parent_hash,
+            "wrong witness parent"
+        );
+        let child = GuestProgramState {
+            state_trie: Trie::new_temp_with_root(base.state_trie.root.clone()),
+            storage_tries: base
+                .storage_tries
+                .iter()
+                .map(|(k, trie)| (*k, Trie::new_temp_with_root(trie.root.clone())))
+                .collect(),
+            codes_hashed: base.codes_hashed.clone(),
+            block_headers: base.block_headers.clone(),
+            parent_block_header: base.parent_block_header.clone(),
+            first_block_number: base.first_block_number,
+            chain_config: base.chain_config,
+            verified_storage_roots: Default::default(),
+            account_hashes_by_address: Default::default(),
+        };
+        let state = GuestProgramStateWrapper::new(child, Arc::new(ethrex_crypto::NativeCrypto));
+        // Retain the header consistency checks on each distinct candidate.
+        state.initialize_block_header_hashes(std::slice::from_ref(block))?;
+        anyhow::ensure!(
+            state.state_trie_root()? == base.parent_block_header.state_root,
+            "parent root mismatch"
+        );
+        Ok(state)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

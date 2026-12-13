@@ -2,6 +2,8 @@
 //! so a cancelled order cannot make an old candidate eligible again.
 mod control;
 mod packages;
+#[cfg(unix)]
+mod provider;
 mod search;
 mod shadow;
 use super::{Replay, flashbots::Baseline, load, payload};
@@ -103,13 +105,21 @@ impl Tape {
 
 pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     let mode = args.next().context(
-        "orders search|parallel|longer|conflict|conflict-late|compare|control TRACE [OUTPUT.json|capacity]",
+        "orders search|parallel|early|longer|conflict|conflict-late|compare|control TRACE [OUTPUT.json|capacity]",
     )?;
     let t: Trace =
         serde_json::from_reader(std::fs::File::open(args.next().context("missing trace")?)?)?;
     let r = load(t.block, true)?;
     let tape = Tape::parse(&r, t)?;
     match mode.as_str() {
+        #[cfg(unix)]
+        "provide" => provider::serve(
+            &r,
+            &tape,
+            args.next().context("missing local socket path")?,
+            args.next().context("missing header directory")?,
+        ),
+        "score" => search::score(&r, &tape),
         "control" => control::run(
             &r,
             &tape,
@@ -123,11 +133,11 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 .transpose()?
                 .unwrap_or(100_000),
         ),
-        "search" | "parallel" | "longer" | "conflict" | "conflict-late" => {
+        "search" | "parallel" | "early" | "longer" | "conflict" | "conflict-late" => {
             search::run(&r, &tape, args.next(), &mode)
         }
         _ => anyhow::bail!(
-            "expected search, parallel, longer, conflict, conflict-late, compare or control"
+            "expected search, parallel, early, longer, conflict, conflict-late, compare or control"
         ),
     }
 }

@@ -1,124 +1,78 @@
 # ethrex-builder
 
-An offline block-building experiment using [Ethrex LEVM](https://github.com/lambdaclass/ethrex/tree/aff30915be23fee314a3f3f86116e75c96095f68/crates/vm/levm). The first prototype compares replaying every candidate from scratch with executing a common prefix once. The default prototype uses in-memory storage. The optional candidate benchmark adds private ethrexdb branches.
+**An offline Ethereum block builder for testing how much value you can fit into a valid block before a deadline.** It runs signed transactions in [Ethrex LEVM](https://github.com/lambdaclass/ethrex), tries different orderings and checks the resulting payload against the parent state. A second EVM, REVM, checks gas, logs, transaction status and the fee recipient’s balance.
 
-[Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Benchmark protocol](BENCHMARKS.md) · [Candidate results](results/branches/README.md)
+You can replay a real mainnet block and compare two ways to build it on a laptop. The repository includes a four-transaction block and its **witness**, the state proofs needed to execute it. You need no Ethereum node, RPC key or private repository for the quickstart.
 
-## Run
+**Status** — Research software. It writes payloads locally. It does not sign proposer payments, submit bids to relays or build live blocks.
 
-Use stable Rust with edition 2024 support. The pinned dependency was tested with Rust 1.99.1 and LEVM's default nightly dispatch disabled.
+[Quickstart](#quickstart) · [Try a competing bundle](#try-a-competing-bundle) · [Results](#results) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
-```sh
-cargo test --release --locked
-cargo run --release --locked
-# Shared transactions, alternative suffixes, transactions per suffix, paired rounds
-cargo run --release --locked -- 64 16 4 40
-```
+## Quickstart
 
-The executable prints CSV. Read the [initial measurements and limitations](results/README.md) before interpreting speedups. The experiment uses synthetic EIP-1559 calls with trusted senders at Shanghai rules. It produces no relay submissions. The optional mainnet replay below compares the Flashbots rbuilder simulation cache with a compressed prefix tree.
-
-## Mainnet replay
-
-The [optimized replay results](results/radix/README.md) cover 2,167 signed transactions across ten blocks. Five blocks repeat the [original comparison](results/mainnet/README.md) and five check generalization. The replay feature adds a separate witness-backed LEVM path, the pinned rbuilder simulation cache and REVM. No node or ethrexdb instance is required.
+Use stable Rust with edition 2024 support, Git and a C toolchain. We tested on Linux with Rust 1.99.1. The first build downloads public dependencies.
 
 ```sh
-# Bundled four-transaction fixture
-cargo test --release --locked --features replay
-cargo run --release --locked --features replay --bin replay -- 24 25087668
-# Fetch the remaining nine witnesses and run the original set, additional set and lookup sweep
-sh fixtures/fetch.sh
-cargo run --release --locked --features replay --bin replay -- 24
-cargo run --release --locked --features replay --bin replay -- 24 25087416 25087563 25087666 25087667 25100902
-cargo run --release --locked --features replay --bin replay -- cache-scale
-```
-
-For replay, pass an optional `--uncached-parent` to disable shared witness reads in both engines, then a round count and optional block numbers. The replay checks canonical receipts and compares warm suffix execution. Full builder search and bid quality remain open.
-
-## Payload reconstruction and timed orders
-
-[Public order replay and transfer comparison](results/orders/README.md) covers 1,057 public first sightings, 84 Flashbots solver runs and a restricted optimality check. The timed search and transfer comparison are separate experiments.
-
-```sh
-cargo build --release --locked --features branches --bin replay
+git clone https://github.com/lambdaclass/ethrex-builder.git
+cd ethrex-builder
+cargo build --release --locked --features replay --bin replay
 bin="${CARGO_TARGET_DIR:-target}/release/replay"
 out=$(mktemp -d)
 "$bin" payload 25087668 all "$out/canonical.rlp"
+```
+
+A successful run reconstructs [mainnet block 25,087,668](https://etherscan.io/block/25087668) byte for byte. Look for **4 transactions**, **535,994 gas** and block hash `0x2ae1899e67bf87491f6187eeb04532a7f87784871c5addc2387294e31fa0421e`. A mismatch fails the command.
+
+Now build a different block from the same parent. Keep using the same shell so `$bin` and `$out` stay defined.
+
+```sh
 "$bin" payload 25087668 0,1 "$out/alternative.json"
 ```
 
-Pass zero-based transaction indices from the signed fixture, `empty` or `all`. An output path ending in `.json` writes an offline [engine_newPayloadV4](https://github.com/ethereum/execution-apis/blob/main/src/engine/prague.md#engine_newpayloadv4) request. Other paths receive block RLP. These candidates compute the full Ethereum trie root using authenticated witness paths. The separate projection experiment below has different semantics.
+Indices start at zero. Use `all`, `empty` or an ordered list like `0,1`. A `.json` path saves an offline `engine_newPayloadV4` request. Other paths save the block in Ethereum’s RLP encoding. A new ordering can require state missing from the witness. The builder rejects a payload it cannot verify.
 
-After [extracting traces](results/orders/README.md#reproduce), run `replay orders search TRACE.json` for a serial fallback or `replay orders parallel TRACE.json` for concurrent fallback construction. An optional final file path receives the eligible winner at 100 ms as an offline Engine request. Both commands print one CSV row per deadline. No request is sent.
+## Try a competing bundle
 
-Traces use `block`, `parent`, `start_ms` and a sorted `events` array. Each event carries `at_ms` in Unix milliseconds, a string `id`, and ordered `txs` containing hashes of signed transactions from the fixture. Each list is atomic. Set `allow_reverts` to true to accept reverted transactions. Reuse an ID to replace an order or send an empty list to cancel it. An earlier revision stays invalid after replacement. Public traces contain individual orders and lack private cancellations. Store private data outside Git.
+Transaction 1 can appear alone or inside a bundle with transaction 2. Choosing it alone first makes the bundle impossible. Transaction 2 offers **zero gas tip**, yet executing it after transaction 1 adds about **0.03628 ETH** to the fee recipient’s balance.
 
-## MEV replay and conflict search
-
-[Reproduction instructions and measurements](results/conflicts/README.md) cover five landed public MEV-Share sequences and 77 controlled order sets. The landed replay checks recorded outcomes using RPC prestates. The optimizer experiments use the signed witness fixtures with reconstructed orders.
-
-Run a controlled conflict using the bundled fixture and the replay binary above.
+The following example uses real signed transactions and a reconstructed competition between orders. It requires Python 3.11+ with only the standard library.
 
 ```sh
 "$bin" interactions 25087668 > "$out/slots.jsonl"
 python3 tools/conflicts.py "$out/slots.jsonl" "$out/cases"
 trace="$out/cases/25087668-1-2-public-first.json"
 "$bin" orders compare "$trace"
-"$bin" orders conflict "$trace" "$out/conflict.json"
+"$bin" orders early "$trace" "$out/winner.json"
 ```
 
-## Full-state replay
+The first two commands generate the example in a new directory. `compare` gives each policy the same orders without a time limit on search. Check `indices` and `delta_wei` in the JSON output.
 
-```sh
-"$bin" full /path/to/isolated-snapshot ancestors.json block1.rlp block2.rlp
-```
+| Policy | Transactions selected | Fee recipient gain |
+| --- | --- | ---: |
+| Highest tip first | 0, 1 | 0.001137 ETH |
+| Conflict search | 0, 1, 2 | 0.037413 ETH |
 
-Use an isolated Format v6 copy containing `ethrexdb.dat` and `ethrexdb.code`. The database opens files exclusively and can maintain its sidecar index. Avoid live or shared working files. Supply up to 256 contiguous Ethrex JSON headers oldest first ending at the exact database head, then one canonical RLP file per child. The Osaka/BPO command accepts 1–32 blocks subject to the private branch memory limit. It checks the parent hash and root, executes with LEVM, verifies commitments, keeps newly deployed code private and checks the canonical head remains unchanged. Missing ancestors, code, invalid headers or mismatched roots fail the replay.
+`early` runs a timed search. One worker builds an empty fallback and then a small paying candidate. The other searches for a better block. The command reports the best completed, still-eligible payload at **5, 10, 20, 50 and 100 ms**. It saves the 100 ms winner to `winner.json` if one is ready.
 
-## Candidate roots
+Each CSV row gives the block number, deadline in ms, active order count, winner’s completion time in µs, transaction count, fee recipient gain in wei, request size in bytes and failed finalizations. `miss` means no verified payload was ready. An empty fallback is valid but earns zero.
 
-The `branches` feature pins [ethrexdb draft PR #1](https://github.com/lambdaclass/ethrexdb/pull/1). Cargo may require Git access to the private dependency during resolution even with the feature disabled. No running node is needed.
+## Results
 
-```sh
-cargo test --release --locked --all-features
-sh fixtures/fetch.sh
-cargo run --release --locked --features branches --bin replay -- candidates 24 25087668 25087407
-```
+The goal is the **highest valid proposer payment ready by the deadline** at a fixed builder margin. Today we measure the fee recipient’s balance increase before withdrawals. This is gross value, before proposer payment, refunds and delivery costs. It cannot establish a live auction win.
 
-[Four policies](results/branches/README.md) compare sharing Merkle work with finalizing each candidate separately or only the winner. The alternative roots use a partial witness-derived state and cannot appear in a mainnet header.
+| Question | What we measured |
+| --- | --- |
+| [How quickly is a paying payload ready?](results/early/README.md) | In a two-CPU pilot, the early policy had positive value by 10 ms in 54 of 56 runs with orders and by 20 ms in all 56. These are four repetitions of 14 inputs. |
+| [How does it compare with rbuilder?](results/early/README.md#order-selection-against-rbuilder) | On the same inputs, the best tested Ethrex policy tied the best of three rbuilder algorithms on eight public traces and three reconstructed sets. Ethrex found more value on one reconstructed set where rbuilder reported simulation errors. Two comparisons lacked state. This measures selection quality only. |
+| [Did we replay real MEV?](results/conflicts/README.md) | LEVM reproduced gas, status and logs for 15 landed transactions from five Flashbots MEV-Share sequences using RPC prestates. The separate search tests reconstruct competing orders. |
+| [Does reusing execution help?](results/radix/README.md) | Warm prefix and suffix benchmarks cover 2,167 signed transactions in ten mainnet blocks. |
 
-## How the synthetic prototype works
+## Run more experiments
 
-```rust
-use ethrex_builder::workload::{increment, parent};
+- [Order traces and search modes](docs/orders.md) cover timestamps, bundle rules, replacements and cancellations.
+- [Public order replay](results/orders/README.md) explains how to fetch historical first sightings and compare transfer selection.
+- [Execution experiments](docs/experiments.md) cover the synthetic benchmark, mainnet replay and prefix reuse. Running `cargo run` alone launches the synthetic benchmark.
+- [Optional ethrexdb experiments](integration/README.md) cover full-state snapshots and candidate roots. Only this separate build requires private repository access.
+- [Benchmark protocol](BENCHMARKS.md) defines comparable inputs, deadlines and scoring.
 
-let base = parent(30_000_000);
-let prefix = base.fork().run(&[increment(0, 0, 1, 1)])?.freeze()?;
-let a = prefix.fork().run(&[increment(1, 0, 5, 2)])?.freeze()?;
-let b = prefix.fork().run(&[increment(1, 0, 9, 3)])?.freeze()?;
-assert_ne!(a.state_root(), b.state_root());
-Ok::<(), ethrex_builder::Error>(())
-```
-
-A checkpoint holds the immutable block environment, accumulated gas, execution reports and changed accounts. Forking shares the prefix through an `Arc` and creates private LEVM state. A failed bundle consumes that branch. Freezing saves a new layer and recomputes exact storage roots for changed accounts. Depth is capped at eight nonempty layers. Freezing still copies the storage of each changed account, which may dominate for large contracts. The full-state rebuild is a small-fixture verification tool.
-
-## What counts as a win?
-
-Given the same parent, timestamped orders, hardware and deadline, which builder has the more valuable valid payload ready to deliver? Compare the **maximum affordable proposer payment at a fixed builder margin**. Track how often the builder can improve an existing candidate before the deadline.
-
-A builder that finishes in 4 ms with 0.08 ETH available to pay the proposer loses to one that finishes in 7 ms with 0.09 ETH at a 10 ms deadline. At 5 ms the first builder wins if the second has no valid fallback. These numbers are illustrative.
-
-See the [benchmark protocol](BENCHMARKS.md) for scoring, failure handling and the distinction between replay results and live auction wins.
-
-## Target builder design
-
-Late orders can change the end of an otherwise competitive block. Test whether reusing a transaction prefix across execution, scoring and payload assembly leaves enough time to evaluate more alternatives.
-
-1. Pin the parent state and fix the block environment. Apply block-start system operations once.
-2. Execute a common prefix in LEVM. Save an immutable checkpoint at a transaction boundary, including the executor state and block accounting.
-3. Explore several suffixes using small, isolated in-memory overlays. Share immutable reads and discard losing branches. Bound retained memory, branch depth and snapshot lifetime.
-4. Keep a valid fallback ready while evaluating replacements. Finalize competitive candidates, including proposer payment, receipts, withdrawals, requests, applicable access lists and state root. Validate independently.
-5. Discard stale candidates on parent or environment changes. Never publish speculative writes to canonical state. Canonical publication remains subject to normal validation and fork choice.
-
-Reuse requires an exact match on the parent, execution environment, ordered prefix and applicable order rules. Handle cancellations, replacements, reverts and gas or blob limits before accepting a candidate. A branch must see its own writes, deletions and storage wipes without affecting its siblings.
-
-See the [roadmap](ROADMAP.md) for completed work, next experiments and acceptance criteria.
+Run the public test suite with `cargo test --release --locked --all-features`. Keep private order flow and generated payloads outside Git.

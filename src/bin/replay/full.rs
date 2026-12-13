@@ -212,7 +212,7 @@ mod tests {
     #[test]
     fn sealed_snapshot_checks_parent_and_recomputed_child() -> Result<()> {
         let r = load(25087668, true)?;
-        let source = witness_db(r.witness.clone(), &r.block)?;
+        let source = r.base.fork(&r.block)?;
         let reads = parent::Parent::new(source.clone(), true);
         let mut original = Evm::new_for_l1(reads.clone(), Arc::new(NativeCrypto));
         original.execute_block(&r.block)?;

@@ -47,7 +47,7 @@ Use Python 3.11 or newer with DuckDB 1.4.4 and the repository Rust toolchain. Us
 ```sh
 set -eu
 sh fixtures/fetch.sh
-cargo build --release --locked --features branches --bin replay
+cargo build --release --locked --features replay --bin replay
 replay="${CARGO_TARGET_DIR:-target}/release/replay"
 tmp=$(mktemp -d)
 for day in 13 15; do

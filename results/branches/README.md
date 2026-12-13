@@ -45,11 +45,11 @@ From the repository root with Git access to the pinned [ethrexdb branch](https:/
 ```sh
 set -eu
 sh fixtures/fetch.sh
-cargo build --release --locked --features branches --bin replay
+cargo build --release --locked --manifest-path integration/Cargo.toml --bin replay-db
 out=$(mktemp -d)
 cp results/branches/summarize.py "$out"
 for i in 1 2 3; do
-  taskset -c 4 "${CARGO_TARGET_DIR:-target}/release/replay" candidates 24 \
+  taskset -c 4 "${CARGO_TARGET_DIR:-integration/target}/release/replay-db" candidates 24 \
     25087668 25087647 25087308 25087554 25087407 \
     25087416 25087563 25087666 25087667 25100902 > "$out/run$i.csv"
 done

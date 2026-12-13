@@ -9,7 +9,6 @@ default-run = "ethrex-builder"
 [dependencies]
 ethrex-trie = { git = "https://github.com/lambdaclass/ethrex", rev = "aff30915be23fee314a3f3f86116e75c96095f68", default-features = false, optional = true }
 ethrex-rlp = { git = "https://github.com/lambdaclass/ethrex", rev = "aff30915be23fee314a3f3f86116e75c96095f68", default-features = false, optional = true }
-ethrexdb = { git = "https://github.com/lambdaclass/ethrexdb.git", rev = "3855137cdb71484ca8e44cfa0cba9948b61890c0", optional = true }
 ethrex-common = { git = "https://github.com/lambdaclass/ethrex", rev = "aff30915be23fee314a3f3f86116e75c96095f68", default-features = false }
 ethrex-crypto = { git = "https://github.com/lambdaclass/ethrex", rev = "aff30915be23fee314a3f3f86116e75c96095f68", default-features = false, features = ["secp256k1"] }
 ethrex-levm = { git = "https://github.com/lambdaclass/ethrex", rev = "aff30915be23fee314a3f3f86116e75c96095f68", default-features = false }
@@ -35,8 +34,8 @@ path = "src/bin/replay/main.rs"
 required-features = ["replay"]
 
 [features]
-branches = ["replay", "dep:ethrexdb", "dep:ethrex-trie"]
 replay = [
+    "dep:ethrex-trie",
     "dep:ethrex-rlp",
     "dep:ethrex-vm",
     "dep:anyhow",
@@ -56,3 +55,7 @@ replay = [
 
 [dev-dependencies]
 tempfile = "3"
+
+# The integration manifest compiles the same replay source with this feature.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("branches"))'] }

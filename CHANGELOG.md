@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added a [public quickstart](README.md#quickstart) for signed mainnet replay. The root build uses public dependencies only. Use the [integration manifest](integration/README.md) for the optional ethrexdb commands previously enabled by `--features branches`.
+- Forked authenticated witness roots for independent construction and validation. Added the `orders early` policy to prepare a paying candidate during search.
+- Added [deadline results and paired order selection](results/early/README.md) with a read-only local witness provider for pinned rbuilder.
+
 - Replayed five landed Flashbots MEV-Share sequences against RPC prestates and checked transaction and receipt roots. Kept these public observations separate from reconstructed order tests.
 - Added bounded conflict search, an equal-tip bundle preference and [paired deadline measurements](results/conflicts/README.md). Existing search modes keep their policy order.
 

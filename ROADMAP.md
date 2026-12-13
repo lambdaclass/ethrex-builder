@@ -25,7 +25,8 @@ Exit when a replay can explain every scored payment and reject invalid, late, st
 ## 2. Keep a fallback while exploring better blocks
 
 - [x] Compare serial and concurrent cancellation-safe fallback construction at five cutoffs. Test stale parents, replacements, cancellation and atomic rollback.
-- [ ] Reduce time to first eligible payload, especially below 20 ms. Measure fallback availability and value separately.
+- [x] Measure [time to a paying payload](results/early/README.md) with isolated parent forks and a second worker. Keep misses separate from empty fallbacks.
+- [ ] Repeat on held-out order flow, investigate five-millisecond misses and resolve missing witness paths on block 25087407.
 
 - [ ] Compare finalizing every candidate, finalizing the winner at the end and keeping one completed fallback while a challenger runs. Start with a quick feasible block. Reserve the measured finalization and delivery budget before starting another attempt.
 - [ ] Inject a valuable late order, a cancellation of the current leader and a parent change at controlled offsets. A cancelled fallback loses eligibility immediately. A changed parent invalidates the whole search.

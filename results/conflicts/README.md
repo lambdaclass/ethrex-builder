@@ -58,7 +58,7 @@ The historical importer requires a public RPC supporting block receipts and the 
 
 ```sh
 set -eu
-cargo build --locked --release --features branches --bin replay
+cargo build --locked --release --features replay --bin replay
 bin="${CARGO_TARGET_DIR:-target}/release/replay"
 out=$(mktemp -d)
 for i in 0 1 2 3 4; do

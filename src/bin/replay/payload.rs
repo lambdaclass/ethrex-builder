@@ -1,6 +1,6 @@
 //! Finalize on a fresh, authenticated parent. Missing witness paths are errors.
 //! These blocks carry real state roots. No blob sidecars or relay signatures.
-use super::{Replay, flashbots::Baseline, load, witness_db};
+use super::{Replay, flashbots::Baseline, load};
 use alloy_primitives::U256;
 use anyhow::{Context, Result, ensure};
 use ethrex_common::{
@@ -26,7 +26,14 @@ pub(super) struct Payload {
 
 pub(super) fn build(r: &Replay, verifier: &Baseline, indices: &[usize]) -> Result<Payload> {
     let mut seen = HashSet::new();
-    let mut block = r.block.clone();
+    let mut block = Block {
+        header: r.block.header.clone(),
+        body: ethrex_common::types::BlockBody {
+            transactions: Vec::new(),
+            ommers: r.block.body.ommers.clone(),
+            withdrawals: r.block.body.withdrawals.clone(),
+        },
+    };
     let txs = &r.block.body.transactions;
     ensure!(
         indices.iter().all(|&i| i < txs.len() && seen.insert(i)),
@@ -44,7 +51,7 @@ pub(super) fn build(r: &Replay, verifier: &Baseline, indices: &[usize]) -> Resul
             .sum(),
     );
     h.transactions_root = compute_transactions_root(&block.body.transactions, &NativeCrypto);
-    let mut state = witness_db(r.witness.clone(), &block)?;
+    let mut state = r.base.fork(&block)?;
     let mut evm = Evm::new_for_l1(state.clone(), Arc::new(NativeCrypto));
     let (result, bal) = evm.execute_block(&block)?;
     ensure!(bal.is_none(), "unsupported fork");
@@ -118,7 +125,7 @@ fn validate(r: &Replay, indices: &[usize], bytes: &[u8]) -> Result<()> {
             .eq(indices.iter().map(|&i| &r.block.body.transactions[i])),
         "order mismatch"
     );
-    let mut db = witness_db(r.witness.clone(), &block)?;
+    let mut db = r.base.fork(&block)?;
     validate_block_body(h, &block.body, &NativeCrypto)?;
     validate_block_pre_execution(&block, &db.get_block_parent_header(h.number)?, &r.config, 2)?;
     let mut vm = Evm::new_for_l1(db.clone(), Arc::new(NativeCrypto));
@@ -222,6 +229,28 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn independent_forks_keep_the_original_authenticated_parent() -> Result<()> {
+        let r = load(25087668, true)?;
+        let pristine = r.base.fork(&r.block)?;
+        let expected = pristine.state_trie_root()?;
+        let mut child = r.base.fork(&r.block)?;
+        let mut vm = Evm::new_for_l1(child.clone(), Arc::new(NativeCrypto));
+        vm.execute_block(&r.block)?;
+        child.apply_account_updates(&vm.get_state_transitions()?)?;
+        assert_eq!(child.state_trie_root()?, r.block.header.state_root);
+        assert_ne!(expected, r.block.header.state_root);
+        assert_eq!(pristine.state_trie_root()?, expected);
+        assert_eq!(r.base.fork(&r.block)?.state_trie_root()?, expected);
+        let mut bad = r.block.clone();
+        bad.header.parent_hash = Default::default();
+        assert!(r.base.fork(&bad).is_err());
+        let mut bad = r.block.clone();
+        bad.header.number += 1;
+        assert!(r.base.fork(&bad).is_err());
+        Ok(())
+    }
+
     #[test]
     fn signed_canonical_and_alternative_payloads() -> Result<()> {
         let r = load(25087668, true)?;
