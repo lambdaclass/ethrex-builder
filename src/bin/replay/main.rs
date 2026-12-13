@@ -8,6 +8,8 @@ mod flashbots;
 #[cfg(feature = "branches")]
 mod full;
 mod index;
+mod interactions;
+mod landed;
 mod orders;
 mod parent;
 mod payload;
@@ -276,6 +278,12 @@ fn measure(r: &Replay, prefix: usize, rounds: usize) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("landed") {
+        return landed::run(std::env::args().nth(2).context("expected file")?);
+    }
+    if std::env::args().nth(1).as_deref() == Some("interactions") {
+        return interactions::run(std::env::args().nth(2).context("expected block")?.parse()?);
+    }
     #[cfg(feature = "branches")]
     if std::env::args().nth(1).as_deref() == Some("full") {
         return full::run(std::env::args().skip(2));

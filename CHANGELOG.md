@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Replayed five landed Flashbots MEV-Share sequences against RPC prestates and checked transaction and receipt roots. Kept these public observations separate from reconstructed order tests.
+- Added bounded conflict search, an equal-tip bundle preference and [paired deadline measurements](results/conflicts/README.md). Existing search modes keep their policy order.
+
 - Pinned [ethrexdb PR #1 at 3855137](https://github.com/lambdaclass/ethrexdb/commit/3855137cdb71484ca8e44cfa0cba9948b61890c0) and added isolated Format v6 snapshot replay.
 - Added authenticated execution block construction, RLP validation, REVM receipt and beneficiary checks and offline Engine request export.
 - Added timestamped orders, bundle rollback, nonce conflict handling, revisions, cancellations and serial or parallel fallback scheduling.

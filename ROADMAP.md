@@ -16,6 +16,7 @@ Our target is the highest independently valid proposer payment ready by a fixed 
 - [ ] Run on an isolated mainnet snapshot with matching parent headers and RLP blocks. Validate exported Engine requests on a second client.
 - [ ] Add arbitrary signed orders beyond the witness, blob sidecars, refunds and a signed proposer payment. Reject any bid that violates the configured margin.
 
+- [x] Re-execute five public MEV-Share sequences with exact gas, success and log checks, including a reverted user transaction.
 - [ ] Capture authorized timestamped orders, cancellations and replacements with bundle atomicity and revert rules. Keep private order data out of Git. Use synthetic arrival schedules for deterministic tests and report those separately.
 - [ ] Feed identical inputs to sequential Ethrex, branching Ethrex and pinned rbuilder. Match CPUs, memory, fork rules and deadlines. First force identical candidate sequences to expose correctness or accounting differences. Then let each builder search independently.
 
@@ -39,6 +40,7 @@ Choose a policy on calibration slots, then freeze it. Require higher payment by 
 [Exploiting Multi-Core Parallelism in Blockchain Validation and Construction](https://arxiv.org/abs/2602.03444) models reward under time and conflict constraints. Adapt its exact-versus-heuristic comparison to bundles whose values change with ordering.
 
 - [x] Measure the exact uniform-gas sender-prefix bound. The optimizer matched the best rbuilder gross fees across 28 in-sample cases.
+- [x] Compare tip, arrival, a longer-bundle tie-break and executed beneficiary value in [controlled conflicts](results/conflicts/README.md). Test both search orders with a concurrent fallback.
 - [ ] Freeze the surrounding block and enumerate legal subsets and permutations of up to six competing orders offline. Execute each with LEVM, including the downstream suffix and payment. Record the best valid value within this restricted set. Use only orders visible by the chosen cutoff.
 - [ ] Compare greedy ordering, conflict-group search and a search that spends the next millisecond on the group with the highest estimated additional payment per millisecond. Report missed wei against the restricted optimum, CPU time and deadline misses. Include nonce chains, overlapping pools, independent orders and cancellations. Expand to larger groups only if the opportunity is material.
 

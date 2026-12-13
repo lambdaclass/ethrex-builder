@@ -52,6 +52,20 @@ After [extracting traces](results/orders/README.md#reproduce), run `replay order
 
 Traces use `block`, `parent`, `start_ms` and a sorted `events` array. Each event carries `at_ms` in Unix milliseconds, a string `id`, and ordered `txs` containing hashes of signed transactions from the fixture. Each list is atomic. Set `allow_reverts` to true to accept reverted transactions. Reuse an ID to replace an order or send an empty list to cancel it. An earlier revision stays invalid after replacement. Public traces contain individual orders and lack private cancellations. Store private data outside Git.
 
+## MEV replay and conflict search
+
+[Reproduction instructions and measurements](results/conflicts/README.md) cover five landed public MEV-Share sequences and 77 controlled order sets. The landed replay checks recorded outcomes using RPC prestates. The optimizer experiments use the signed witness fixtures with reconstructed orders.
+
+Run a controlled conflict using the bundled fixture and the replay binary above.
+
+```sh
+"$bin" interactions 25087668 > "$out/slots.jsonl"
+python3 tools/conflicts.py "$out/slots.jsonl" "$out/cases"
+trace="$out/cases/25087668-1-2-public-first.json"
+"$bin" orders compare "$trace"
+"$bin" orders conflict "$trace" "$out/conflict.json"
+```
+
 ## Full-state replay
 
 ```sh

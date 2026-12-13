@@ -1,5 +1,8 @@
+mod conflicts;
 use super::*;
 use alloy_primitives::U256;
+pub(super) use conflicts::compare;
+use ethrex_levm::db::gen_db::GeneralizedDatabase;
 use ethrex_levm::{
     tracing::LevmCallTracer,
     vm::{VM, VMType, VmScratch},
@@ -10,6 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[derive(Clone, Default)]
 pub(super) struct Plan {
     pub indices: Vec<usize>,
     revisions: Vec<usize>,
@@ -22,10 +26,113 @@ pub(super) fn opening(r: &Replay) -> Result<U256> {
         .unwrap_or_default())
 }
 
-// Bundle attempts have a private journal. A sender nonce collision or a
-// disallowed revert discards every write, even if the first transaction succeeded.
+#[derive(Clone)]
+struct State {
+    db: GeneralizedDatabase,
+    gas: u64,
+    blobs: usize,
+    plan: Plan,
+}
+
+struct Simulator<'a> {
+    r: &'a Replay,
+    t: &'a Tape,
+    limit: u64,
+    max_blobs: usize,
+    scratch: VmScratch,
+}
+
+impl State {
+    fn new(r: &Replay) -> Self {
+        Self {
+            db: Evm::new_for_l1(r.db.clone(), Arc::new(NativeCrypto)).db,
+            gas: 0,
+            blobs: 0,
+            plan: Plan::default(),
+        }
+    }
+
+    fn score(&mut self, r: &Replay) -> Result<U256> {
+        Ok(U256::from_be_bytes(
+            self.db
+                .get_account(r.block.header.coinbase)?
+                .info
+                .balance
+                .to_big_endian(),
+        ))
+    }
+}
+
+impl<'a> Simulator<'a> {
+    fn new(r: &'a Replay, t: &'a Tape, limit: u64) -> Result<Self> {
+        let max_blobs = r
+            .config
+            .get_fork_blob_schedule(r.block.header.timestamp)
+            .context("missing blob schedule")?
+            .max as usize;
+        Ok(Self {
+            r,
+            t,
+            limit,
+            max_blobs,
+            scratch: VmScratch::new(),
+        })
+    }
+
+    // Every attempt has a private journal. A disallowed revert or invalid
+    // nonce in the last transaction also discards all preceding writes.
+    fn append(
+        &mut self,
+        state: &State,
+        revision: usize,
+        mut access: Option<&mut conflicts::Access>,
+    ) -> Option<State> {
+        let order = &self.t.orders[revision];
+        if order.indices.iter().any(|i| state.plan.indices.contains(i)) {
+            return None;
+        }
+        let mut next = state.clone();
+        for &i in &order.indices {
+            let tx = &self.r.block.body.transactions[i];
+            next.blobs += tx.blob_versioned_hashes().len();
+            if tx.gas_limit() > self.limit - next.gas || next.blobs > self.max_blobs {
+                return None;
+            }
+            if access.is_some() {
+                next.db.tx_reads = Some(Default::default());
+                next.db.tx_touched = Some(Default::default());
+            }
+            let mut vm = VM::new_with_scratch(
+                self.r.environments[i].clone(),
+                &mut next.db,
+                tx,
+                LevmCallTracer::disabled(),
+                VMType::L1,
+                &NativeCrypto,
+                None,
+                &mut self.scratch,
+            )
+            .ok()?;
+            let result = vm.execute();
+            vm.reclaim_into_scratch(&mut self.scratch);
+            if let Some(a) = access.as_deref_mut() {
+                a.record(&mut next.db);
+            }
+            let report = result.ok()?;
+            if !report.is_success() && !order.allow_reverts {
+                return None;
+            }
+            next.gas += report.gas_spent;
+        }
+        next.plan.indices.extend(&order.indices);
+        next.plan.revisions.push(revision);
+        Some(next)
+    }
+}
+
 pub(super) fn plan(r: &Replay, t: &Tape, active: &[usize], limit: u64, rank: bool) -> Result<Plan> {
-    let mut db = Evm::new_for_l1(r.db.clone(), Arc::new(NativeCrypto)).db;
+    let mut state = State::new(r);
+    let mut sim = Simulator::new(r, t, limit)?;
     let header = &r.block.header;
     let txs = &r.block.body.transactions;
     let mut pending = active.to_vec();
@@ -41,79 +148,64 @@ pub(super) fn plan(r: &Replay, t: &Tape, active: &[usize], limit: u64, rank: boo
             )
         });
     }
-    let mut plan = Plan {
-        indices: vec![],
-        revisions: vec![],
-    };
-    let mut chosen = HashSet::new();
-    let mut gas = 0;
-    let mut blobs = 0;
-    let max_blobs = r
-        .config
-        .get_fork_blob_schedule(header.timestamp)
-        .context("missing blob schedule")?
-        .max as usize;
-    let mut scratch = VmScratch::new();
-    while !pending.is_empty() && limit - gas >= 21000 {
-        let prev = plan.indices.len();
+    while !pending.is_empty() && limit - state.gas >= 21000 {
+        let prev = state.plan.indices.len();
         let mut retry = vec![];
-        'attempt: for revision in pending {
-            let order = &t.orders[revision];
-            if order.indices.iter().any(|i| chosen.contains(i)) {
-                continue;
-            }
-            let first = order.indices[0];
-            let nonce = db.get_account(r.senders[first])?.info.nonce;
+        for revision in pending {
+            let first = t.orders[revision].indices[0];
+            let nonce = state.db.get_account(r.senders[first])?.info.nonce;
             if txs[first].nonce() > nonce {
                 retry.push(revision);
-                continue;
+            } else if txs[first].nonce() == nonce
+                && let Some(next) = sim.append(&state, revision, None)
+            {
+                state = next;
             }
-            if txs[first].nonce() < nonce {
-                continue;
-            }
-            let mut trial = db.clone();
-            let (mut next_gas, mut next_blobs) = (gas, blobs);
-            for &i in &order.indices {
-                let tx = &txs[i];
-                next_blobs += tx.blob_versioned_hashes().len();
-                if tx.gas_limit() > limit - next_gas || next_blobs > max_blobs {
-                    continue 'attempt;
-                }
-                let Ok(mut vm) = VM::new_with_scratch(
-                    r.environments[i].clone(),
-                    &mut trial,
-                    tx,
-                    LevmCallTracer::disabled(),
-                    VMType::L1,
-                    &NativeCrypto,
-                    None,
-                    &mut scratch,
-                ) else {
-                    continue 'attempt;
-                };
-                let result = vm.execute();
-                vm.reclaim_into_scratch(&mut scratch);
-                let Ok(report) = result else {
-                    continue 'attempt;
-                };
-                if !report.is_success() && !order.allow_reverts {
-                    continue 'attempt;
-                }
-                next_gas += report.gas_spent;
-            }
-            db = trial;
-            gas = next_gas;
-            blobs = next_blobs;
-            chosen.extend(order.indices.iter().copied());
-            plan.indices.extend(&order.indices);
-            plan.revisions.push(revision);
         }
-        if plan.indices.len() == prev {
+        if state.plan.indices.len() == prev {
             break;
         }
         pending = retry;
     }
-    Ok(plan)
+    Ok(state.plan)
+}
+
+fn check(t: &Tape, plan: &Plan, payload: &payload::Payload, expected: Option<U256>) -> Result<()> {
+    ensure!(
+        expected.is_none_or(|s| s == payload.balance),
+        "simulation score disagreement"
+    );
+    let mut cursor = 0;
+    for &id in &plan.revisions {
+        let o = &t.orders[id];
+        let end = cursor + o.indices.len();
+        ensure!(
+            plan.indices.get(cursor..end) == Some(o.indices.as_slice()),
+            "broken bundle"
+        );
+        ensure!(
+            o.allow_reverts || payload.receipts[cursor..end].iter().all(|r| r.succeeded),
+            "disallowed bundle revert"
+        );
+        cursor = end;
+    }
+    ensure!(cursor == plan.indices.len(), "unaccounted transaction");
+    Ok(())
+}
+
+// Stable tip sorting keeps longer bundles first on a tie.
+fn tip_longer(r: &Replay, t: &Tape, active: &[usize]) -> Result<Plan> {
+    let mut ids = active.to_vec();
+    ids.sort_by_key(|&id| std::cmp::Reverse(t.orders[id].indices.len()));
+    plan(r, t, &ids, r.block.header.gas_limit, true)
+}
+
+#[derive(Clone, Copy)]
+enum Policy {
+    Tip,
+    Arrival,
+    Longer,
+    Conflict,
 }
 
 struct Ready {
@@ -137,7 +229,7 @@ fn best<'a>(ready: &'a [Ready], active: &[usize], us: u64) -> Option<&'a Ready> 
 }
 
 const LIMIT: u64 = 100_000;
-pub(super) fn run(r: &Replay, t: &Tape, output: Option<String>, parallel: bool) -> Result<()> {
+pub(super) fn run(r: &Replay, t: &Tape, output: Option<String>, mode: &str) -> Result<()> {
     let verifier = Baseline::prepared(r)?;
     let initial = opening(r)?;
     let start = Instant::now();
@@ -160,13 +252,20 @@ pub(super) fn run(r: &Replay, t: &Tape, output: Option<String>, parallel: bool) 
     // Capture completion before joining. A later challenger cannot backdate
     // its result and a slow challenger cannot erase a completed fallback.
     std::thread::scope(|scope| -> Result<()> {
-        let worker = if parallel {
+        let worker = if mode != "search" {
             Some(scope.spawn(fallback))
         } else {
             ready.push(fallback()?);
             None
         };
-        explore(r, t, &verifier, now, &mut ready, &mut failures)?;
+        use Policy::*;
+        let policies: &[Policy] = match mode {
+            "conflict" => &[Conflict, Longer, Tip, Arrival],
+            "conflict-late" => &[Longer, Tip, Arrival, Conflict],
+            "longer" => &[Longer, Tip, Arrival],
+            _ => &[Tip, Arrival],
+        };
+        explore(r, t, &verifier, now, &mut ready, &mut failures, policies)?;
         if let Some(worker) = worker {
             ready.push(
                 worker
@@ -212,6 +311,7 @@ fn explore(
     now: impl Fn() -> u64,
     ready: &mut Vec<Ready>,
     failures: &mut Vec<u64>,
+    policies: &[Policy],
 ) -> Result<()> {
     let mut last = None;
     while now() < LIMIT {
@@ -229,34 +329,35 @@ fn explore(
             std::thread::sleep(Duration::from_micros(next.saturating_sub(now())));
             continue;
         }
-        for rank in [true, false] {
+        for policy in policies {
             if now() >= LIMIT {
                 break;
             }
-            let plan = plan(r, t, &active, r.block.header.gas_limit, rank)?;
+            let limit = r.block.header.gas_limit;
+            let (plan, expected) = match policy {
+                Policy::Tip => (plan(r, t, &active, limit, true)?, None),
+                Policy::Arrival => (plan(r, t, &active, limit, false)?, None),
+                Policy::Longer => (tip_longer(r, t, &active)?, None),
+                Policy::Conflict => {
+                    let result = conflicts::optimize(r, t, &active, || now() >= LIMIT)?;
+                    (result.plan, Some(result.score))
+                }
+            };
             if plan.indices.is_empty()
                 || ready.iter().any(|x| x.plan.revisions == plan.revisions)
                 || now() >= LIMIT
             {
                 continue;
             }
-            match payload::build(r, verifier, &plan.indices) {
-                Ok(payload) => {
-                    let mut cursor = 0;
-                    for &id in &plan.revisions {
-                        let o = &t.orders[id];
-                        let end = cursor + o.indices.len();
-                        ensure!(
-                            o.allow_reverts
-                                || payload.receipts[cursor..end].iter().all(|r| r.succeeded),
-                            "disallowed bundle revert"
-                        );
-                        cursor = end;
-                    }
-                    let bytes = payload.engine_request()?;
+            let candidate = payload::build(r, verifier, &plan.indices).and_then(|payload| {
+                check(t, &plan, &payload, expected)?;
+                Ok((payload.balance, payload.engine_request()?))
+            });
+            match candidate {
+                Ok((score, bytes)) => {
                     ready.push(Ready {
                         us: now(),
-                        score: payload.balance,
+                        score,
                         plan,
                         bytes,
                     });

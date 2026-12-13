@@ -102,9 +102,9 @@ impl Tape {
 }
 
 pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
-    let mode = args
-        .next()
-        .context("orders search|parallel|control TRACE [OUTPUT.json|capacity]")?;
+    let mode = args.next().context(
+        "orders search|parallel|longer|conflict|conflict-late|compare|control TRACE [OUTPUT.json|capacity]",
+    )?;
     let t: Trace =
         serde_json::from_reader(std::fs::File::open(args.next().context("missing trace")?)?)?;
     let r = load(t.block, true)?;
@@ -115,7 +115,19 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             &tape,
             args.next().context("missing transfer capacity")?.parse()?,
         ),
-        "search" | "parallel" => search::run(&r, &tape, args.next(), mode == "parallel"),
-        _ => anyhow::bail!("expected search, parallel or control"),
+        "compare" => search::compare(
+            &r,
+            &tape,
+            args.next()
+                .map(|s| s.parse())
+                .transpose()?
+                .unwrap_or(100_000),
+        ),
+        "search" | "parallel" | "longer" | "conflict" | "conflict-late" => {
+            search::run(&r, &tape, args.next(), &mode)
+        }
+        _ => anyhow::bail!(
+            "expected search, parallel, longer, conflict, conflict-late, compare or control"
+        ),
     }
 }
