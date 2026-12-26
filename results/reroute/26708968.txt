@@ -1,0 +1,28 @@
+145 pools at block 26708968
+40 blocks, 8801 transactions, 414 read as a swap of their sender, 47 between followed tokens, 30 of them wholly in followed pools
+of 385 pool swaps our maths gives 330 exactly and 340 within a millionth; our route gives less for 12 swaps
+in followed pools: 30 swaps, $5336, gross gain $1.34 = 2.51 bps
+       0 gas to deliver:  21 gain, $1.23 in all
+   30000 gas to deliver:  15 gain, $1.12 in all
+   60000 gas to deliver:   7 gain, $1.04 in all
+  120000 gas to deliver:   7 gain, $0.95 in all
+  over our own route found 0 blocks before its block: $0.31 on 30 swaps
+  over our own route found 1 blocks before its block: $0.39 on 26 swaps
+  over our own route found 2 blocks before its block: $0.46 on 26 swaps
+elsewhere, fees included: 16 swaps, $185871, gross gain $-332.17 = -17.87 bps
+       0 gas to deliver:  10 gain, $118.33 in all
+   30000 gas to deliver:   9 gain, $118.28 in all
+   60000 gas to deliver:   9 gain, $118.24 in all
+  120000 gas to deliver:   9 gain, $118.14 in all
+  over our own route found 0 blocks before its block: $0.30 on 16 swaps
+  over our own route found 1 blocks before its block: $0.26 on 16 swaps
+  over our own route found 2 blocks before its block: $0.27 on 16 swaps
+elsewhere, fees included, new route also takes an arbitrage: 1 swaps, $3333, gross gain $-0.04 = -0.11 bps
+       0 gas to deliver:   0 gain, $-0.00 in all
+   30000 gas to deliver:   0 gain, $-0.00 in all
+   60000 gas to deliver:   0 gain, $-0.00 in all
+  120000 gas to deliver:   0 gain, $-0.00 in all
+  over our own route found 0 blocks before its block: $0.06 on 1 swaps
+  over our own route found 1 blocks before its block: $0.06 on 1 swaps
+  over our own route found 2 blocks before its block: $0.06 on 1 swaps
+median search 151 us

@@ -28,12 +28,20 @@ alloy-evm = { version = "=0.33.3", default-features = false, optional = true }
 alloy-consensus = { version = "2", default-features = false, optional = true }
 alloy-eips = { version = "2", default-features = false, optional = true }
 
+ethrex-quote = { git = "https://github.com/lambdaclass/ethrex", rev = "ff5e5cda0", optional = true }
+ruint = { version = "1.20", optional = true }
+
+[[bin]]
+name = "reroute"
+required-features = ["reroute"]
+
 [[bin]]
 name = "replay"
 path = "src/bin/replay/main.rs"
 required-features = ["replay"]
 
 [features]
+reroute = ["dep:ethrex-quote", "dep:ruint", "dep:anyhow", "dep:serde", "dep:serde_json", "serde_json/unbounded_depth", "dep:flate2"]
 replay = [
     "dep:ethrex-trie",
     "dep:ethrex-rlp",

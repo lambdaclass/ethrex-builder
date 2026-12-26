@@ -1,0 +1,36 @@
+145 pools at block 26708914
+40 blocks, 9649 transactions, 489 read as a swap of their sender, 55 between followed tokens, 40 of them wholly in followed pools
+of 375 pool swaps our maths gives 320 exactly and 335 within a millionth; our route gives less for 6 swaps
+in followed pools: 39 swaps, $18851, gross gain $2.35 = 1.24 bps
+       0 gas to deliver:  28 gain, $2.14 in all
+   30000 gas to deliver:  18 gain, $2.03 in all
+   60000 gas to deliver:  15 gain, $1.94 in all
+  120000 gas to deliver:  13 gain, $1.80 in all
+  over our own route found 0 blocks before its block: $0.42 on 38 swaps
+  over our own route found 1 blocks before its block: $0.50 on 37 swaps
+  over our own route found 2 blocks before its block: $1.06 on 38 swaps
+in followed pools, new route also takes an arbitrage: 1 swaps, $20, gross gain $26.52 = 13261.79 bps
+       0 gas to deliver:   1 gain, $26.47 in all
+   30000 gas to deliver:   1 gain, $26.47 in all
+   60000 gas to deliver:   1 gain, $26.46 in all
+  120000 gas to deliver:   1 gain, $26.46 in all
+  over our own route found 0 blocks before its block: $25.93 on 1 swaps
+  over our own route found 1 blocks before its block: $25.93 on 1 swaps
+  over our own route found 2 blocks before its block: $25.93 on 1 swaps
+elsewhere, fees included: 14 swaps, $166559, gross gain $14.37 = 0.86 bps
+       0 gas to deliver:  10 gain, $15.85 in all
+   30000 gas to deliver:   9 gain, $15.81 in all
+   60000 gas to deliver:   8 gain, $15.76 in all
+  120000 gas to deliver:   7 gain, $15.69 in all
+  over our own route found 0 blocks before its block: $0.23 on 14 swaps
+  over our own route found 1 blocks before its block: $0.26 on 14 swaps
+  over our own route found 2 blocks before its block: $0.26 on 14 swaps
+elsewhere, fees included, new route also takes an arbitrage: 1 swaps, $1999, gross gain $30.26 = 151.34 bps
+       0 gas to deliver:   1 gain, $30.26 in all
+   30000 gas to deliver:   1 gain, $30.25 in all
+   60000 gas to deliver:   1 gain, $30.25 in all
+  120000 gas to deliver:   1 gain, $30.24 in all
+  over our own route found 0 blocks before its block: $0.08 on 1 swaps
+  over our own route found 1 blocks before its block: $0.08 on 1 swaps
+  over our own route found 2 blocks before its block: $0.08 on 1 swaps
+median search 177 us
