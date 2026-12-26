@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Measured [in-block swap re-routing](results/reroute/README.md) on 120 mainnet blocks with the new `reroute` binary. It is not worth building on this evidence.
+
 - Added a [public quickstart](README.md#quickstart) for signed mainnet replay. The root build uses public dependencies only. Use the [integration manifest](integration/README.md) for the optional ethrexdb commands previously enabled by `--features branches`.
 - Forked authenticated witness roots for independent construction and validation. Added the `orders early` policy to prepare a paying candidate during search.
 - Added [deadline results and paired order selection](results/early/README.md) with a read-only local witness provider for pinned rbuilder.
