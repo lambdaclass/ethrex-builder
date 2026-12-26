@@ -53,6 +53,18 @@ Choose a policy on calibration slots, then freeze it. Require higher payment by 
 - [ ] Replace one early order and replay the entire suffix. Record account existence, balances, nonce, code, storage, reads in reverted calls, block context, fee recipient effects and gas constraints. Treat incomplete traces or unsupported semantics as misses.
 - [ ] Predict which transactions could reuse a result. Always re-execute and compare state changes, gas, success, logs, return values and receipt accounting. Block adoption on any false acceptance. Compare saved execution time against tracking, validation and patch costs across low and high conflict traces.
 
+### Give swaps a better route inside the block
+
+A swap is routed seconds before it lands, on state that has moved since. The builder knows the state at the swap's exact position. The quote engine and router of [ethrex PR #8102](https://github.com/lambdaclass/ethrex/pull/8102) can search for a route there.
+
+- [ ] Find the swaps in replayed mainnet blocks whose sender, tokens, amount and least output can be read from the call. Report how many cannot be read.
+- [ ] At each swap's position, search for a route on the candidate state. Execute both routes in LEVM. Record extra output, extra gas and search time.
+- [ ] Charge each gain with the gas of the transaction that delivers the new route. Report the share of swaps that still gain, and the total.
+- [ ] Execute the rest of the block after each new route. Count later transactions that change result, and the change in the fee recipient's balance.
+- [ ] Specify how the router accepts a new route. The swap must keep its own least output, and run its original route if there is no new one or it fails.
+
+Build the live path only if the gain after gas is material on held-out blocks.
+
 ### Parallelize only where it pays
 
 - [ ] Compare [Flashbots-style conflict groups](https://writings.flashbots.net/parallel-builder) with independent search workers. Inside an already ordered candidate, test [Block-STM](https://arxiv.org/abs/2203.06871) style speculative execution with ordered validation and retry. Track conflicts, wasted work and the longest dependency chain separately from search quality.
