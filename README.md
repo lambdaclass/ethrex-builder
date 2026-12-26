@@ -65,7 +65,7 @@ The goal is the **highest valid proposer payment ready by the deadline** at a fi
 | [How quickly is a paying payload ready?](results/early/README.md) | In a two-CPU pilot, the early policy had positive value by 10 ms in 54 of 56 runs with orders and by 20 ms in all 56. These are four repetitions of 14 inputs. |
 | [How does it compare with rbuilder?](results/early/README.md#order-selection-against-rbuilder) | On the same inputs, the best tested Ethrex policy tied the best of three rbuilder algorithms on eight public traces and three reconstructed sets. Ethrex found more value on one reconstructed set where rbuilder reported simulation errors. Two comparisons lacked state. This measures selection quality only. |
 | [Did we replay real MEV?](results/conflicts/README.md) | LEVM reproduced gas, status and logs for 15 landed transactions from five Flashbots MEV-Share sequences using RPC prestates. The separate search tests reconstruct competing orders. |
-| [Does re-routing swaps inside the block pay?](results/reroute/README.md) | Not between major tokens. On 105 swaps in 120 mainnet blocks, searching at the swap's position added 0.3 bps over the same search on the parent block. Other tokens, 89% of the readable swaps, are untested. |
+| [Does re-routing swaps inside the block pay?](results/reroute/README.md) | No. On 105 swaps between major tokens in 120 mainnet blocks, searching at the swap's position added 0.3 bps over the same search on the parent block. Other tokens move more, but almost none had a second Uniswap V2, V3 or SushiSwap pool to go to. |
 | [Does reusing execution help?](results/radix/README.md) | Warm prefix and suffix benchmarks cover 2,167 signed transactions in ten mainnet blocks. |
 
 ## Run more experiments

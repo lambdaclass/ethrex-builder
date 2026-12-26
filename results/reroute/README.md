@@ -1,6 +1,6 @@
 # Re-routing swaps at their position in the block
 
-Do not build live re-routing for trades between major tokens. On 120 mainnet blocks, a route searched at each swap's exact position gave $1.55 more than our own route searched on the parent block, over 105 swaps worth $54,576. That is 0.3 bps, or about one cent per block. Trades in other tokens are 89% of the swaps we could read and remain untested.
+Do not build live re-routing. On 120 mainnet blocks, a route searched at each swap's exact position gave $1.55 more than our own route searched on the parent block, over 105 swaps between major tokens worth $54,576. That is 0.3 bps, or about one cent per block. Swaps in other tokens lose far more inside the block, up to $977, but almost none had another Uniswap V2, V3 or SushiSwap pool to go to: $1.11 at most.
 
 ## What gained
 
@@ -21,6 +21,26 @@ Five more swaps got a route that also takes an arbitrage with borrowed tokens. T
 
 A search took about 0.15 ms.
 
+## Other tokens
+
+About 90% of the swaps we could read involve a token outside the six. For these we computed a ceiling instead of a route: how far each pool a swap used had moved against it since the start of the block, times the size of the swap. A better position cannot win back more than that from those pools.
+
+| | Major tokens | Other tokens |
+| --- | ---: | ---: |
+| Swaps read | 164 | 1,438 |
+| Moved against within the block | 24 | 185 |
+| Ceiling | $9.21 | $977.54 |
+| Ceiling where another V2 or V3 pool held the trade's size | not checked | $1.11, 15 swaps |
+
+Most of these tokens trade in one pool, so a new route has nowhere to go. Moves of 10% to 28% on trades of a few hundred dollars suggest that order in the block, not routing, decides what these traders get.
+
+The ceiling misses swaps where some other pool became better, 173 swaps with no dollar side, 137 without a pool event we know and 160 whose pool we saw for the first time. The search for other pools covers Uniswap V2 and V3 and SushiSwap V2 pools with WETH, USDC or USDT, as they were some hours later. Uniswap V4 pools cannot be listed by token there; 75 of the 185 swaps used one, with $373 of the ceiling.
+
+```sh
+python3 tools/reroute_bound.py blocks adverse.json
+python3 tools/reroute_pools.py adverse.json
+```
+
 ## Method
 
 `reroute` starts from [recorded pools](../../fixtures/reroute) and follows them through 40 blocks by their events. For each successful transaction it adds up the tokens and ETH that its sender paid and received. If one token went out and another came in, it searches a route for the same amount on the pools as they stood just before that transaction. The maths is [ethrex-quote](https://github.com/lambdaclass/ethrex/pull/8102), pinned by revision. The search counts gas at the block's base fee.
@@ -35,7 +55,7 @@ cargo run --release --features reroute --bin reroute -- \
 
 ## Limits
 
-- Of 28,178 transactions, 1,442 read as a swap by their sender and 164 were between the six tokens. Swaps that a solver settles, that pay another address or that a contract makes for itself are not read.
+- `reroute` reads 1,442 of 28,178 transactions as a swap by their sender, 164 of them between the six tokens. It does not see swaps between two other tokens; the ceiling above does. Swaps that a solver settles, that pay another address or that a contract makes for itself are not read.
 - Routes are priced, not executed in LEVM. As a check on the maths and on the state, it reproduced 1,076 of 1,207 swaps in the followed pools within a millionth. Most of the rest are in Slipstream pools, whose fee changes without an event. The replay learns it from the last swap.
 - The gas of each swap is an estimate per kind of pool.
 - Later transactions in the block are not run again, so the effect on them is unknown.

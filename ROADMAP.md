@@ -60,7 +60,8 @@ A swap is routed seconds before it lands, on state that has moved since. The bui
 - [x] Find the swaps in landed mainnet blocks from what their senders paid and received. Report how many cannot be read.
 - [x] At each swap's position, search for a route between six major tokens. Record extra output, extra gas and search time. [Result](results/reroute/README.md): 0.3 bps more than the same search on the parent block, about one cent per block.
 - [x] Charge each gain with a range of gas for the transaction that delivers the new route.
-- [ ] Repeat for the other tokens, which are 89% of the readable swaps, and on a volatile day. Stop here if the gain stays this small.
+- [x] Bound the gain for all other tokens. Their prices move up to 100 times more, but [almost none has a second V2 or V3 pool](results/reroute/README.md#other-tokens).
+- [ ] Repeat on a volatile day and with Uniswap V4 pools as alternatives. The items below wait for a material gain there.
 - [ ] Execute both routes in LEVM.
 - [ ] Execute the rest of the block after each new route. Count later transactions that change result, and the change in the fee recipient's balance.
 - [ ] Specify how the router accepts a new route. The swap must keep its own least output, and run its original route if there is no new one or it fails.
